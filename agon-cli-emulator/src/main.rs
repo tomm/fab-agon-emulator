@@ -258,11 +258,11 @@ fn main() {
     let default_firmware = match PREFIX {
         None => std::path::Path::new(".")
             .join("firmware")
-            .join("mos_console8.bin"),
+            .join("mos_platform.bin"),
         Some(prefix) => std::path::Path::new(prefix)
             .join("share")
             .join("fab-agon-emulator")
-            .join("mos_console8.bin"),
+            .join("mos_platform.bin"),
     };
 
     // Preserve stdin state, as debugger can leave stdin in raw mode
