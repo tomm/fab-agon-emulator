@@ -1,5 +1,8 @@
 # TODO
 
+- [ ] make debugger commands case-insensitive
+- [ ] allow multiple debugger commands on one line (separated by : maybe)
+
 ## v1.3+
 - [ ] Read ini file. there are so many options now...
 - [ ] symbol support in debugger?
