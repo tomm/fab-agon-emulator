@@ -1,11 +1,11 @@
 mod agon_machine;
 pub mod debugger;
+mod f92_watchdog;
 pub mod gpio;
 mod gpio_video;
 mod i2c;
 mod mos;
 mod prt_timer;
-mod f92_watchdog;
 mod spi_sdcard;
 mod symbol_map;
 mod uart;

@@ -62,7 +62,10 @@ fn reload_requires_a_pair_and_keeps_fractional_crystal_phase() {
             machine.port_out(RELOAD, *byte);
         }
         machine.watchdog.advance(2, SYSTEM_HZ);
-        assert_eq!(machine.watchdog.take_expiry(), (!valid).then_some(Expiry::Nmi));
+        assert_eq!(
+            machine.watchdog.take_expiry(),
+            (!valid).then_some(Expiry::Nmi)
+        );
         if valid {
             machine.watchdog.advance(SHORT_PERIOD - 3, SYSTEM_HZ);
             assert_eq!(machine.watchdog.take_expiry(), None);

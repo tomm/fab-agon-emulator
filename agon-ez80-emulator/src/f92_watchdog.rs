@@ -98,6 +98,10 @@ impl Watchdog {
 
     pub(super) fn reset_after_timeout(&mut self) {
         // The RTC source runs independently of the watchdog reset.
-        *self = Self { control: EXPIRED, guest_cycles: self.guest_cycles, ..Self::default() };
+        *self = Self {
+            control: EXPIRED,
+            guest_cycles: self.guest_cycles,
+            ..Self::default()
+        };
     }
 }

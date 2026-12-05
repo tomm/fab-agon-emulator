@@ -29,7 +29,10 @@ impl SpiSdcard {
 
     pub(crate) fn reset_bus(&mut self) {
         // Drop the interrupted transfer and keep the attached image.
-        *self = Self { image: self.image.take(), ..Self::new() };
+        *self = Self {
+            image: self.image.take(),
+            ..Self::new()
+        };
     }
 
     pub fn recv_byte(&mut self, val: u8) {
