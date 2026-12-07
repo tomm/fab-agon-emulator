@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 const ROM_SIZE: usize = 0x20000; // 128 KiB flash
 const ONCHIP_RAM_SIZE: u32 = 0x2000; // 8KiB
-const F92_RESET_HOLD_CYCLES: u16 = 257;
+const F92_RESET_HOLD_CYCLES: i32 = 257;
 
 pub enum RamInit {
     Zero,
@@ -38,8 +38,14 @@ pub struct AgonMachine {
     clockspeed_hz: u64,
     prt_timers: [prt_timer::PrtTimer; 6],
     watchdog: f92_watchdog::Watchdog,
-    watchdog_cycle_cursor: Option<i32>,
-    reset_hold_cycles: u16,
+    // The point, in cycle_counter's frame, up to which the watchdog has been
+    // advanced. It is only settled on watchdog I/O and expiry: each batch
+    // shifts it back instead, so it goes negative while the watchdog idles.
+    watchdog_settled: i64,
+    // Watchdog::deadline(), in cycle_counter's frame. Refresh it whenever
+    // the watchdog changes state other than by advancing.
+    watchdog_deadline: i64,
+    // Batched cycles that precede a reset; peripherals do not see them.
     cycles_before_peripheral_resume: i32,
     gpios: Arc<gpio::GpioSet>,
     ram_init: RamInit,
@@ -75,6 +81,33 @@ impl Machine for AgonMachine {
     fn use_cycles(&self, cycles: i32) {
         self.cycle_counter
             .set(self.cycle_counter.get().wrapping_add(cycles));
+    }
+
+    /// Called by the CPU core when it takes a reset signalled with
+    /// Cpu::signal_reset(), before fetching from address 0.
+    fn handle_reset(&mut self) {
+        // The F92 holds its internal reset for 257 system clocks before the
+        // first fetch. Those clocks pass for the scheduler and the watchdog,
+        // but the reset peripherals do not see them, nor any batched clocks
+        // from before the reset.
+        self.use_cycles(F92_RESET_HOLD_CYCLES);
+        self.cycles_before_peripheral_resume = self.cycle_counter.get();
+        self.prt_timers = std::array::from_fn(|_| prt_timer::PrtTimer::new());
+        self.gpios.reset();
+        self.gpio_vga = gpio_video::GpioVga::new(self.gpio_vga.tx_gpio_vga_frame.clone());
+        self.uart0.reset();
+        self.uart1.reset();
+        self.i2c.reset();
+        self.spi_sdcard.reset_bus();
+        self.onchip_mem_enable = true;
+        self.onchip_mem_segment = 0xff;
+        self.flash_addr_u = 0;
+        self.cs0_lbr = 0;
+        self.cs0_ubr = 0xff;
+        self.flash_waitstates = 4;
+        self.open_files.clear();
+        self.open_dirs.clear();
+        self.mos_current_dir.0.clear();
     }
 
     fn peek(&self, address: u32) -> u8 {
@@ -134,11 +167,13 @@ impl Machine for AgonMachine {
             0x90 => self.prt_timers[5].read_counter_low(),
             0x91 => self.prt_timers[5].read_counter_high(),
             f92_watchdog::CONTROL => {
-                self.settle_watchdog_cycles();
+                self.settle_watchdog();
+                self.refresh_watchdog_deadline();
                 self.watchdog.read_control()
             }
             f92_watchdog::RELOAD => {
-                self.settle_watchdog_cycles();
+                self.settle_watchdog();
+                self.refresh_watchdog_deadline();
                 0 // Write-only register.
             }
 
@@ -297,12 +332,14 @@ impl Machine for AgonMachine {
             0x90 => self.prt_timers[5].write_reload_low(value),
             0x91 => self.prt_timers[5].write_reload_high(value),
             f92_watchdog::CONTROL => {
-                self.settle_watchdog_cycles();
+                self.settle_watchdog();
                 self.watchdog.write_control(value);
+                self.refresh_watchdog_deadline();
             }
             f92_watchdog::RELOAD => {
-                self.settle_watchdog_cycles();
+                self.settle_watchdog();
                 self.watchdog.write_reload(value);
+                self.refresh_watchdog_deadline();
             }
 
             0x9a => {
@@ -554,8 +591,8 @@ impl AgonMachine {
                 prt_timer::PrtTimer::new(),
             ],
             watchdog: f92_watchdog::Watchdog::default(),
-            watchdog_cycle_cursor: None,
-            reset_hold_cycles: 0,
+            watchdog_settled: 0,
+            watchdog_deadline: i64::MAX,
             cycles_before_peripheral_resume: 0,
             gpios: config.gpios,
             gpio_vga: gpio_video::GpioVga::new(config.tx_gpio_vga_frame),
@@ -1467,80 +1504,151 @@ impl AgonMachine {
         Environment::new(&mut cpu.state, self).subroutine_return();
     }
 
+    /// Advance the watchdog by the cycles batched since it was last settled.
     #[inline]
-    fn settle_watchdog_cycles(&mut self) {
-        let now = self.cycle_counter.get();
-        if let Some(previous) = self.watchdog_cycle_cursor.as_mut() {
-            let elapsed = now.wrapping_sub(*previous);
-            debug_assert!(elapsed >= 0);
-            *previous = now;
+    fn settle_watchdog(&mut self) {
+        let now = i64::from(self.cycle_counter.get());
+        let elapsed = now - self.watchdog_settled;
+        if elapsed > 0 {
             self.watchdog.advance(elapsed as u64, self.clockspeed_hz);
         }
+        self.watchdog_settled = now;
     }
 
-    fn take_watchdog_event(&mut self, cpu: &mut Cpu<AgonMachine>) {
+    fn refresh_watchdog_deadline(&mut self) {
+        let deadline = self.watchdog.deadline(self.clockspeed_hz);
+        self.watchdog_deadline = if deadline == u64::MAX {
+            i64::MAX
+        } else {
+            let at = i128::from(deadline) - i128::from(self.watchdog.guest_cycles())
+                + i128::from(self.watchdog_settled);
+            at.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
+        };
+    }
+
+    /// True once the watchdog has reached its deadline, or has an expiry
+    /// latched. Checked per batch, by do_interrupts().
+    #[inline(always)]
+    fn watchdog_due(&self) -> bool {
+        i64::from(self.cycle_counter.get()) >= self.watchdog_deadline
+    }
+
+    /// Advance the watchdog directly, as if by `cycles` guest cycles that
+    /// left no other trace.
+    #[cfg(test)]
+    fn advance_watchdog(&mut self, cycles: u64) {
+        self.settle_watchdog();
+        self.watchdog.advance(cycles, self.clockspeed_hz);
+        self.refresh_watchdog_deadline();
+    }
+
+    /// Deliver a watchdog expiry, once watchdog_due().
+    #[cold]
+    #[inline(never)]
+    fn service_watchdog(&mut self, cpu: &mut Cpu<AgonMachine>) {
+        self.settle_watchdog();
         match self.watchdog.take_expiry() {
-            Some(f92_watchdog::Expiry::Nmi) => cpu.signal_nmi(),
+            Some(f92_watchdog::Expiry::Nmi) => {
+                // Enter the handler now, rather than at the next step, so a
+                // maskable interrupt cannot be taken ahead of it.
+                cpu.signal_nmi();
+                cpu.accept_pending_ez80_nmi(self);
+            }
             Some(f92_watchdog::Expiry::ChipReset) => {
-                self.reset_from_watchdog(cpu);
-                return;
+                self.watchdog.reset_after_timeout();
+                // The core takes the reset at the next instruction, resetting
+                // its own state and calling handle_reset().
+                cpu.signal_reset();
             }
             None => {}
         }
-        if cpu.state.nmi_pending {
-            self.watchdog_cycle_cursor = Some(self.cycle_counter.get());
-            cpu.accept_pending_ez80_nmi(self);
-            self.settle_watchdog_cycles();
-            self.watchdog_cycle_cursor = None;
+        self.refresh_watchdog_deadline();
+    }
+
+    /// Run the host filesystem replacement for a MOS FatFS routine, when pc
+    /// is at one. Kept out of line, so execute_instruction stays small.
+    #[inline(never)]
+    fn hostfs_trap(&mut self, cpu: &mut Cpu<AgonMachine>, pc: u32) {
+        // The core takes a pending reset or NMI before the instruction at pc.
+        if cpu.state.reset_pending | cpu.state.nmi_pending {
+            return;
         }
-    }
+        // Don't use any cycles in hostfs functionality.
+        // Why? fread (for example) can write to thousands
+        // of memory locations, causing cycle_counter to get
+        // big. applying so many cycles at once to hardware (PRTs, uart etc)
+        // causes mad shit.
+        let cycle_count = self.cycle_counter.get();
 
-    fn reset_from_watchdog(&mut self, cpu: &mut Cpu<AgonMachine>) {
-        cpu.reset_ez80_state();
-        self.reset_hold_cycles = F92_RESET_HOLD_CYCLES;
-        // Outstanding batched clocks precede the new peripheral register
-        // state. Keep them in the scheduler budget, but do not replay them.
-        self.cycles_before_peripheral_resume = self.cycle_counter.get();
-        self.watchdog.reset_after_timeout();
-        self.watchdog_cycle_cursor = None;
-        self.prt_timers = std::array::from_fn(|_| prt_timer::PrtTimer::new());
-        self.gpios.reset();
-        self.gpio_vga = gpio_video::GpioVga::new(self.gpio_vga.tx_gpio_vga_frame.clone());
-        self.uart0.reset();
-        self.uart1.reset();
-        self.i2c.reset();
-        self.spi_sdcard.reset_bus();
-        self.onchip_mem_enable = true;
-        self.onchip_mem_segment = 0xff;
-        self.flash_addr_u = 0;
-        self.cs0_lbr = 0;
-        self.cs0_ubr = 0xff;
-        self.flash_waitstates = 4;
-        self.open_files.clear();
-        self.open_dirs.clear();
-        self.mos_current_dir.0.clear();
-    }
-
-    #[inline]
-    fn finish_watchdog_step(&mut self, cpu: &mut Cpu<AgonMachine>) {
-        self.settle_watchdog_cycles();
-        self.watchdog_cycle_cursor = None;
-        self.take_watchdog_event(cpu);
+        if pc == self.mos_map.f_close {
+            self.hostfs_mos_f_close(cpu);
+        }
+        if pc == self.mos_map.f_gets {
+            self.hostfs_mos_f_gets(cpu);
+        }
+        if pc == self.mos_map.f_read {
+            self.hostfs_mos_f_read(cpu);
+        }
+        if pc == self.mos_map.f_open {
+            self.hostfs_mos_f_open(cpu);
+        }
+        if pc == self.mos_map.f_write {
+            self.hostfs_mos_f_write(cpu);
+        }
+        if pc == self.mos_map.f_chdir {
+            self.hostfs_mos_f_chdir(cpu);
+        }
+        if pc == self.mos_map.f_closedir {
+            self.hostfs_mos_f_closedir(cpu);
+        }
+        if pc == self.mos_map.f_getlabel {
+            self.hostfs_mos_f_getlabel(cpu);
+        }
+        if pc == self.mos_map.f_getcwd {
+            self.hostfs_mos_f_getcwd(cpu);
+        }
+        if pc == self.mos_map.f_lseek {
+            self.hostfs_mos_f_lseek(cpu);
+        }
+        if pc == self.mos_map.f_mkdir {
+            self.hostfs_mos_f_mkdir(cpu);
+        }
+        if pc == self.mos_map.f_mount {
+            self.hostfs_mos_f_mount(cpu);
+        }
+        if pc == self.mos_map.f_opendir {
+            self.hostfs_mos_f_opendir(cpu);
+        }
+        if pc == self.mos_map.f_putc {
+            self.hostfs_mos_f_putc(cpu);
+        }
+        if pc == self.mos_map.f_readdir {
+            self.hostfs_mos_f_readdir(cpu);
+        }
+        if pc == self.mos_map.f_rename {
+            self.hostfs_mos_f_rename(cpu);
+        }
+        if pc == self.mos_map.f_stat {
+            self.hostfs_mos_f_stat(cpu);
+        }
+        if pc == self.mos_map.f_unlink {
+            self.hostfs_mos_f_unlink(cpu);
+        }
+        if pc == self.mos_map.f_truncate {
+            self.hostfs_mos_f_truncate(cpu);
+        }
+        // never referenced in MOS
+        //if pc == self.mos_map._f_puts { eprintln!("Un-trapped fatfs call: f_puts"); }
+        //if pc == self.mos_map._f_setlabel { eprintln!("Un-trapped fatfs call: f_setlabel"); }
+        //if pc == self.mos_map._f_chdrive { eprintln!("Un-trapped fatfs call: f_chdrive"); }
+        //if pc == self.mos_map._f_getfree { eprintln!("Un-trapped fatfs call: f_getfree"); }
+        //if pc == self.mos_map._f_printf { eprintln!("Un-trapped fatfs call: f_printf"); }
+        //if pc == self.mos_map._f_sync { eprintln!("Un-trapped fatfs call: f_sync"); }
+        self.cycle_counter.set(cycle_count);
     }
 
     #[inline]
     pub fn execute_instruction(&mut self, cpu: &mut Cpu<AgonMachine>) {
-        if self.reset_hold_cycles != 0 {
-            self.reset_hold_cycles -= 1;
-            self.use_cycles(1);
-            self.cycles_before_peripheral_resume = self.cycle_counter.get();
-            self.watchdog.advance(1, self.clockspeed_hz);
-            return;
-        }
-        if self.watchdog.expiry_pending() || (cpu.state.nmi_pending && !cpu.state.reset_pending) {
-            self.take_watchdog_event(cpu);
-            return;
-        }
         let pc = cpu.state.pc();
         // remember PC before instruction executes. the debugger uses this
         // when out-of-bounds memory accesses happen (since they can't be
@@ -1548,92 +1656,18 @@ impl AgonMachine {
         self.last_pc = pc;
 
         if self.enable_hostfs && pc < 0x20000 && self.flash_addr_u == 0 {
-            // Don't use any cycles in hostfs functionality.
-            // Why? fread (for example) can write to thousands
-            // of memory locations, causing cycle_counter to get
-            // big. applying so many cycles at once to hardware (PRTs, uart etc)
-            // causes mad shit.
-            let cycle_count = self.cycle_counter.get();
-
-            if pc == self.mos_map.f_close {
-                self.hostfs_mos_f_close(cpu);
-            }
-            if pc == self.mos_map.f_gets {
-                self.hostfs_mos_f_gets(cpu);
-            }
-            if pc == self.mos_map.f_read {
-                self.hostfs_mos_f_read(cpu);
-            }
-            if pc == self.mos_map.f_open {
-                self.hostfs_mos_f_open(cpu);
-            }
-            if pc == self.mos_map.f_write {
-                self.hostfs_mos_f_write(cpu);
-            }
-            if pc == self.mos_map.f_chdir {
-                self.hostfs_mos_f_chdir(cpu);
-            }
-            if pc == self.mos_map.f_closedir {
-                self.hostfs_mos_f_closedir(cpu);
-            }
-            if pc == self.mos_map.f_getlabel {
-                self.hostfs_mos_f_getlabel(cpu);
-            }
-            if pc == self.mos_map.f_getcwd {
-                self.hostfs_mos_f_getcwd(cpu);
-            }
-            if pc == self.mos_map.f_lseek {
-                self.hostfs_mos_f_lseek(cpu);
-            }
-            if pc == self.mos_map.f_mkdir {
-                self.hostfs_mos_f_mkdir(cpu);
-            }
-            if pc == self.mos_map.f_mount {
-                self.hostfs_mos_f_mount(cpu);
-            }
-            if pc == self.mos_map.f_opendir {
-                self.hostfs_mos_f_opendir(cpu);
-            }
-            if pc == self.mos_map.f_putc {
-                self.hostfs_mos_f_putc(cpu);
-            }
-            if pc == self.mos_map.f_readdir {
-                self.hostfs_mos_f_readdir(cpu);
-            }
-            if pc == self.mos_map.f_rename {
-                self.hostfs_mos_f_rename(cpu);
-            }
-            if pc == self.mos_map.f_stat {
-                self.hostfs_mos_f_stat(cpu);
-            }
-            if pc == self.mos_map.f_unlink {
-                self.hostfs_mos_f_unlink(cpu);
-            }
-            if pc == self.mos_map.f_truncate {
-                self.hostfs_mos_f_truncate(cpu);
-            }
-            // never referenced in MOS
-            //if pc == self.mos_map._f_puts { eprintln!("Un-trapped fatfs call: f_puts"); }
-            //if pc == self.mos_map._f_setlabel { eprintln!("Un-trapped fatfs call: f_setlabel"); }
-            //if pc == self.mos_map._f_chdrive { eprintln!("Un-trapped fatfs call: f_chdrive"); }
-            //if pc == self.mos_map._f_getfree { eprintln!("Un-trapped fatfs call: f_getfree"); }
-            //if pc == self.mos_map._f_printf { eprintln!("Un-trapped fatfs call: f_printf"); }
-            //if pc == self.mos_map._f_sync { eprintln!("Un-trapped fatfs call: f_sync"); }
-            self.cycle_counter.set(cycle_count);
+            self.hostfs_trap(cpu, pc);
         }
 
-        // Host filesystem accounting is excluded from watchdog time.
-        self.watchdog_cycle_cursor = Some(self.cycle_counter.get());
         if cpu.is_halted() {
-            // Keep Fab's existing four-clock HALT step.
+            // HALT continues to consume M1 cycles, so peripherals keep ticking.
             self.use_cycles(4);
         } else {
             cpu.execute_instruction(self);
         }
-        self.finish_watchdog_step(cpu);
     }
 
-    #[inline]
+    #[inline(always)]
     fn apply_elapsed_cycles(&mut self) -> i32 {
         let cycles_elapsed = self.cycle_counter.get();
         if cycles_elapsed > 0 {
@@ -1650,6 +1684,10 @@ impl AgonMachine {
                 self.uart1.apply_ticks(peripheral_cycles);
             }
             self.cycle_counter.set(0);
+            self.watchdog_settled -= i64::from(cycles_elapsed);
+            self.watchdog_deadline = self
+                .watchdog_deadline
+                .saturating_sub(i64::from(cycles_elapsed));
             self.cycles_before_peripheral_resume = 0;
         }
         cycles_elapsed
@@ -1659,9 +1697,7 @@ impl AgonMachine {
     fn fire_interrupt(&mut self, cpu: &mut Cpu<AgonMachine>, vector: u32) {
         // A maskable interrupt releases the CPU from HALT before vectoring.
         cpu.state.halted = false;
-        self.watchdog_cycle_cursor = Some(self.cycle_counter.get());
         Environment::new(&mut cpu.state, self).interrupt(vector);
-        self.finish_watchdog_step(cpu);
     }
 
     #[inline]
@@ -1684,7 +1720,13 @@ impl AgonMachine {
 
     #[inline]
     pub fn do_interrupts(&mut self, cpu: &mut Cpu<AgonMachine>) {
-        if self.reset_hold_cycles == 0 && cpu.state.reg.get_iff1() {
+        // The watchdog is serviced at the same granularity as interrupts:
+        // up to interrupt_precision cycles after it expires.
+        if self.watchdog_due() {
+            self.service_watchdog(cpu);
+        }
+        // A pending reset is taken before any interrupt.
+        if cpu.state.reg.get_iff1() && !cpu.state.reset_pending {
             // Interrupts in priority order
             for i in 0..self.prt_timers.len() {
                 if self.prt_timers[i].irq_due() {
@@ -1783,9 +1825,7 @@ impl AgonMachine {
             }
 
             // perform a soft reset if requested
-            if self.reset_hold_cycles == 0
-                && self.soft_reset.load(std::sync::atomic::Ordering::Relaxed)
-            {
+            if self.soft_reset.load(std::sync::atomic::Ordering::Relaxed) {
                 // MOS soft reset code always runs from ADL mode.
                 // and set_pc(0) will actually set pc := (mb<<16 + 0) in non-adl mode
                 cpu.state.reg.adl = true;

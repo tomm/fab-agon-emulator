@@ -26,21 +26,44 @@ fn first_expiry_edges_at_each_system_and_crystal_period() {
 }
 
 #[test]
+fn deadline_is_the_first_cycle_that_latches_expiry() {
+    for control in [0xc3, 0xcb, 0xc0, 0xc8] {
+        for skew in [0, 1, 300, 562, 563, 1125] {
+            let mut wdt = Watchdog::default();
+            wdt.advance(skew, SYSTEM_HZ); // Crystal phase before arming.
+            wdt.write_control(control);
+            wdt.advance(skew, SYSTEM_HZ);
+            let deadline = wdt.deadline(SYSTEM_HZ);
+            wdt.advance(deadline - wdt.guest_cycles() - 1, SYSTEM_HZ);
+            assert_eq!(wdt.take_expiry(), None, "{control:#x} skew {skew}");
+            assert_eq!(wdt.deadline(SYSTEM_HZ), deadline);
+            wdt.advance(1, SYSTEM_HZ);
+            assert_eq!(
+                wdt.take_expiry(),
+                Some(Expiry::Nmi),
+                "{control:#x} skew {skew}"
+            );
+            assert_eq!(wdt.deadline(SYSTEM_HZ), u64::MAX);
+        }
+    }
+}
+
+#[test]
 fn control_masks_enable_and_expiry_with_reserved_clock() {
     let (mut machine, _) = watchdog_fixture::fixture(1);
     assert_eq!(machine.port_in(CONTROL), 0);
     machine.port_out(CONTROL, 0x67); // Cannot set RST_FLAG or reserved bit 2.
-    machine.watchdog.advance(SHORT_PERIOD, SYSTEM_HZ);
+    machine.advance_watchdog(SHORT_PERIOD);
     assert_eq!(machine.port_in(CONTROL), 0x43);
     machine.port_out(CONTROL, 0xd3);
-    machine.watchdog.advance(SHORT_PERIOD * 2, SYSTEM_HZ);
+    machine.advance_watchdog(SHORT_PERIOD * 2);
     assert_eq!(machine.port_in(CONTROL), 0xd3);
     machine.port_out(CONTROL, 0x5b); // Still enabled, second reserved clock.
-    machine.watchdog.advance(SHORT_PERIOD * 2, SYSTEM_HZ);
+    machine.advance_watchdog(SHORT_PERIOD * 2);
     assert_eq!(machine.port_in(CONTROL), 0xdb);
     machine.port_out(CONTROL, 0x43);
     assert_eq!(machine.port_in(CONTROL), 0xc3);
-    machine.watchdog.advance(SHORT_PERIOD, SYSTEM_HZ);
+    machine.advance_watchdog(SHORT_PERIOD);
     machine.port_out(CONTROL, 0x43);
     assert_eq!(machine.port_in(CONTROL), 0xe3);
     assert_eq!(machine.port_in(RELOAD), 0);
@@ -57,19 +80,20 @@ fn reload_requires_a_pair_and_keeps_fractional_crystal_phase() {
     ] {
         let (mut machine, _) = watchdog_fixture::fixture(16);
         machine.port_out(CONTROL, 0xc3);
-        machine.watchdog.advance(SHORT_PERIOD - 2, SYSTEM_HZ);
+        // Each OUT spends one I/O cycle, which the watchdog counts.
+        machine.advance_watchdog(SHORT_PERIOD - 2 - sequence.len() as u64);
         for byte in sequence {
             machine.port_out(RELOAD, *byte);
         }
-        machine.watchdog.advance(2, SYSTEM_HZ);
+        machine.advance_watchdog(2);
         assert_eq!(
             machine.watchdog.take_expiry(),
             (!valid).then_some(Expiry::Nmi)
         );
         if valid {
-            machine.watchdog.advance(SHORT_PERIOD - 3, SYSTEM_HZ);
+            machine.advance_watchdog(SHORT_PERIOD - 3);
             assert_eq!(machine.watchdog.take_expiry(), None);
-            machine.watchdog.advance(1, SYSTEM_HZ);
+            machine.advance_watchdog(1);
             assert_eq!(machine.watchdog.take_expiry(), Some(Expiry::Nmi));
         }
     }
@@ -234,10 +258,10 @@ fn latched_expiry_wins_over_same_instruction_service() {
     machine.mem_rom[0x1100..0x1103].copy_from_slice(&[0xed, 0x39, 0x94]);
     machine.port_out(CONTROL, 0xc3);
     machine.port_out(RELOAD, 0xa5);
-    machine.watchdog.advance(SHORT_PERIOD - 1, SYSTEM_HZ);
+    machine.advance_watchdog(SHORT_PERIOD - 1);
     cpu.state.set_pc(0x1100);
     cpu.state.reg.set_a(0x5a);
-    machine.execute_instruction(&mut cpu);
+    watchdog_fixture::step(&mut machine, &mut cpu);
     assert_eq!(cpu.state.pc(), 0x66);
     assert_eq!(machine.port_in(CONTROL), 0xe3);
 }
@@ -282,83 +306,95 @@ fn handler_reload_delivers_three_watchdog_nmis_and_resumes_halt_loop() {
 
 #[test]
 fn watchdog_chip_reset_holds_257_cycles_and_restarts_from_flash() {
-    for precision in [1, 16, 64] {
-        let (mut machine, mut cpu) = watchdog_fixture::fixture(precision);
-        machine.port_out(0x80, 0xc0); // Set PRT0's IRQ latch.
-        machine.port_out(0x9b, 0x00);
-        machine.port_out(0x9c, 0xff);
-        machine.port_out(0xa4, 0xff);
-        machine.port_out(0xc1, 0x07);
-        machine.port_out(0xc7, 0x55);
-        machine.port_out(0xd3, 0x80);
-        machine.port_out(0xd0, 0xe1);
-        machine.port_out(0xd1, 0x12);
-        machine.port_out(0xcb, 0x80);
-        machine.port_out(0xf7, 2); // Relocate flash before reset.
-        machine.port_out(0xf8, 0);
-        machine.poke(0x04_3456, 0xa6);
-        machine.poke(0xff_e002, 0x69);
-        machine.port_out(0xb4, 0);
-        machine.port_out(0xb5, 0x21);
-        machine.mem_rom[0..3].copy_from_slice(&[0xed, 0x38, 0x93]); // IN0 A,(93h).
-        machine.mem_rom[0x1100] = 0; // NOP at relocated flash.
-        cpu.state.reg.madl = true;
-        cpu.state.reg.mbase = 4;
-        cpu.state.set_pc(0x02_1100);
-        machine.port_out(CONTROL, 0x83);
-        machine.watchdog.advance(SHORT_PERIOD - 1, SYSTEM_HZ);
-        machine.execute_instruction(&mut cpu);
-        assert!(!machine.emulator_shutdown.load(Ordering::Relaxed));
-        assert!(!machine.soft_reset.load(Ordering::Relaxed));
-        assert_eq!(machine.exit_status.load(Ordering::Relaxed), 0);
-        assert_eq!(cpu.state.pc(), 0);
-        assert!(!cpu.state.reg.adl && !cpu.state.reg.madl);
-        assert_eq!(cpu.state.reg.mbase, 0);
-        assert!(!cpu.state.reg.get_iff1() && !cpu.state.reg.iff2);
-        assert!(!cpu.is_halted());
-        assert_eq!(machine.port_in(CONTROL), 0x20);
-        assert!(!machine.prt_timers[0].irq_due());
-        for direction in [0x9b, 0x9f, 0xa3] {
-            assert_eq!(machine.port_in(direction), 0xff);
-            assert_eq!(machine.port_in(direction + 1), 0);
-            assert_eq!(machine.port_in(direction + 2), 0);
-        }
-        assert_eq!(machine.port_in(0xc1), 0);
-        assert_eq!(machine.port_in(0xc5), 0x60);
-        assert_eq!(machine.port_in(0xc7), 0);
-        assert_eq!(machine.port_in(0xd3), 0);
-        assert_eq!(machine.uart1.brg_div, 2);
-        assert_eq!(machine.port_in(0xcb), 0);
-        assert_eq!(machine.port_in(0xb4), 0x80);
-        assert_eq!(machine.port_in(0xb5), 0xff);
-        assert_eq!(machine.port_in(0xf7), 0);
-        assert_eq!(machine.flash_waitstates, 4);
-        assert_eq!((machine.cs0_lbr, machine.cs0_ubr), (0, 0xff));
-        assert_eq!(machine.peek(0x04_3456), 0xa6);
-        assert_eq!(machine.peek(0xff_e002), 0x69);
-        machine.apply_elapsed_cycles();
-        let before_hold = machine.total_cycles_elapsed;
-        let retired = cpu.state.instructions_executed;
-        for _ in 0..257 {
-            machine.execute_instruction(&mut cpu);
-            if machine.cycle_counter.get() >= precision {
-                machine.apply_elapsed_cycles();
-                machine.do_interrupts(&mut cpu);
-            }
-            assert_eq!(cpu.state.pc(), 0);
-            assert_eq!(cpu.state.instructions_executed, retired);
-        }
-        machine.apply_elapsed_cycles();
-        assert_eq!(machine.total_cycles_elapsed - before_hold, 257);
-        machine.execute_instruction(&mut cpu);
-        assert_eq!(cpu.state.pc(), 3);
-        assert_eq!(cpu.state.reg.a(), 0x20);
-        assert_eq!(cpu.state.instructions_executed, retired + 1);
+    let (mut machine, mut cpu) = watchdog_fixture::fixture(1);
+    machine.port_out(0x80, 0xc0); // Set PRT0's IRQ latch.
+    machine.port_out(0x9b, 0x00);
+    machine.port_out(0x9c, 0xff);
+    machine.port_out(0xa4, 0xff);
+    machine.port_out(0xc1, 0x07);
+    machine.port_out(0xc7, 0x55);
+    machine.port_out(0xd3, 0x80);
+    machine.port_out(0xd0, 0xe1);
+    machine.port_out(0xd1, 0x12);
+    machine.port_out(0xcb, 0x80);
+    machine.port_out(0xf7, 2); // Relocate flash before reset.
+    machine.port_out(0xf8, 0);
+    machine.poke(0x04_3456, 0xa6);
+    machine.poke(0xff_e002, 0x69);
+    machine.port_out(0xb4, 0);
+    machine.port_out(0xb5, 0x21);
+    machine.mem_rom[0..3].copy_from_slice(&[0xed, 0x38, 0x93]); // IN0 A,(93h).
+    machine.mem_rom[0x1100] = 0; // NOP at relocated flash.
+    cpu.state.reg.madl = true;
+    cpu.state.reg.mbase = 4;
+    cpu.state.reg.iff1 = true;
+    cpu.state.reg.iff2 = true;
+    cpu.state.set_pc(0x02_1100);
+    machine.port_out(CONTROL, 0x83);
+    machine.advance_watchdog(SHORT_PERIOD - 1);
 
-        machine.port_out(CONTROL, 0xc3);
-        machine.watchdog.advance(SHORT_PERIOD, SYSTEM_HZ);
-        assert_eq!(machine.watchdog.take_expiry(), Some(Expiry::Nmi));
+    // The watchdog expires during the NOP, and signals a reset that the
+    // core takes at the next instruction. PRT0's pending IRQ must not be
+    // taken before then, in this step or another.
+    let sp = cpu.state.sp();
+    watchdog_fixture::step(&mut machine, &mut cpu);
+    assert!(cpu.state.reset_pending);
+    assert_eq!(cpu.state.pc(), 0x02_1101);
+    assert_eq!(cpu.state.sp(), sp);
+    assert!(!machine.emulator_shutdown.load(Ordering::Relaxed));
+    assert!(!machine.soft_reset.load(Ordering::Relaxed));
+    assert_eq!(machine.exit_status.load(Ordering::Relaxed), 0);
+    assert!(!cpu.is_halted());
+    assert_eq!(machine.port_in(CONTROL), 0x20);
+    assert!(machine.prt_timers[0].irq_due());
+    machine.do_interrupts(&mut cpu);
+    assert_eq!(cpu.state.pc(), 0x02_1101);
+    assert_eq!(cpu.state.sp(), sp);
+
+    // Taking the reset is a step of its own: it holds for 257 cycles and
+    // resets the peripherals.
+    machine.apply_elapsed_cycles();
+    let before_reset = machine.total_cycles_elapsed;
+    let retired = cpu.state.instructions_executed;
+    machine.execute_instruction(&mut cpu);
+    assert!(!cpu.state.reset_pending);
+    assert_eq!(cpu.state.pc(), 0);
+    assert!(!cpu.state.reg.adl && !cpu.state.reg.madl);
+    assert_eq!(cpu.state.reg.mbase, 0);
+    assert!(!cpu.state.reg.get_iff1() && !cpu.state.reg.iff2);
+    assert_eq!(cpu.state.instructions_executed, retired);
+    machine.apply_elapsed_cycles();
+    assert_eq!(machine.total_cycles_elapsed - before_reset, 257);
+
+    // Then the first instruction is fetched from unrelocated flash.
+    machine.execute_instruction(&mut cpu);
+    assert_eq!(cpu.state.pc(), 3);
+    assert_eq!(cpu.state.reg.a(), 0x20);
+    assert_eq!(cpu.state.instructions_executed, retired + 1);
+
+    assert!(!machine.prt_timers[0].irq_due());
+    for direction in [0x9b, 0x9f, 0xa3] {
+        assert_eq!(machine.port_in(direction), 0xff);
+        assert_eq!(machine.port_in(direction + 1), 0);
+        assert_eq!(machine.port_in(direction + 2), 0);
     }
+    assert_eq!(machine.port_in(0xc1), 0);
+    assert_eq!(machine.port_in(0xc5), 0x60);
+    assert_eq!(machine.port_in(0xc7), 0);
+    assert_eq!(machine.port_in(0xd3), 0);
+    assert_eq!(machine.uart1.brg_div, 2);
+    assert_eq!(machine.port_in(0xcb), 0);
+    assert_eq!(machine.port_in(0xb4), 0x80);
+    assert_eq!(machine.port_in(0xb5), 0xff);
+    assert_eq!(machine.port_in(0xf7), 0);
+    assert_eq!(machine.flash_waitstates, 4);
+    assert_eq!((machine.cs0_lbr, machine.cs0_ubr), (0, 0xff));
+    assert_eq!(machine.peek(0x04_3456), 0xa6);
+    assert_eq!(machine.peek(0xff_e002), 0x69);
+
+    machine.port_out(CONTROL, 0xc3);
+    machine.advance_watchdog(SHORT_PERIOD);
+    assert_eq!(machine.watchdog.take_expiry(), Some(Expiry::Nmi));
 }
 
 #[test]

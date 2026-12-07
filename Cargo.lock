@@ -176,8 +176,8 @@ dependencies = [
 
 [[package]]
 name = "ez80"
-version = "0.9.0"
-source = "git+https://github.com/tomm/ez80.git?tag=v0.9.0#967158d58d4be5234c97d9674a4ac1905ff07a1b"
+version = "0.9.2"
+source = "git+https://github.com/tomm/ez80.git?tag=v0.9.2#9d9a03318262a9c2d5080822a9973bc91fdbde14"
 
 [[package]]
 name = "fab-agon-emulator"

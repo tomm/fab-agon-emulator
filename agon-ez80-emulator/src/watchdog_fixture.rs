@@ -39,3 +39,13 @@ pub(super) fn fixture(precision: i32) -> (AgonMachine, Cpu<AgonMachine>) {
     cpu.state.reg.set_a(0);
     (m, cpu)
 }
+
+/// One step of the run loop: an instruction, then at a batch boundary the
+/// peripheral clocks, interrupts and watchdog.
+pub(super) fn step(machine: &mut AgonMachine, cpu: &mut Cpu<AgonMachine>) {
+    machine.execute_instruction(cpu);
+    if machine.cycle_counter.get() >= machine.interrupt_precision {
+        machine.apply_elapsed_cycles();
+        machine.do_interrupts(cpu);
+    }
+}

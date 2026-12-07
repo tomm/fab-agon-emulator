@@ -88,12 +88,38 @@ impl Watchdog {
         }
     }
 
-    pub(super) fn take_expiry(&mut self) -> Option<Expiry> {
-        self.pending.take()
+    /// Guest cycles the watchdog has been advanced by.
+    pub(super) fn guest_cycles(&self) -> u64 {
+        self.guest_cycles
     }
 
-    pub(super) fn expiry_pending(&self) -> bool {
-        self.pending.is_some()
+    /// The guest cycle (on the `guest_cycles` timeline) at which `advance`
+    /// will latch an expiry: 0 when one is already latched, `u64::MAX` when
+    /// none can happen. Changes only when the registers are written, an
+    /// expiry is latched or taken, or on reset: not as cycles are advanced.
+    pub(super) fn deadline(&self, system_hz: u64) -> u64 {
+        if self.pending.is_some() {
+            return 0;
+        }
+        if !self.armed {
+            return u64::MAX;
+        }
+        let remaining = PERIODS[usize::from(self.control & 3)].saturating_sub(self.edges);
+        match (self.control >> 3) & 3 {
+            0 => self.guest_cycles.saturating_add(remaining),
+            1 => {
+                // The first guest cycle t at which the crystal edge count,
+                // floor(t * RTC_HZ / system_hz), reaches the target.
+                let hz = u128::from(system_hz.max(1));
+                let target = u128::from(self.guest_cycles) * RTC_HZ / hz + u128::from(remaining);
+                u64::try_from((target * hz).div_ceil(RTC_HZ)).unwrap_or(u64::MAX)
+            }
+            _ => u64::MAX, // Reserved clock select.
+        }
+    }
+
+    pub(super) fn take_expiry(&mut self) -> Option<Expiry> {
+        self.pending.take()
     }
 
     pub(super) fn reset_after_timeout(&mut self) {
