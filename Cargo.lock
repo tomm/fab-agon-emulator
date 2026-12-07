@@ -18,6 +18,7 @@ dependencies = [
  "chrono",
  "ez80",
  "filetime",
+ "libc",
  "pico-args",
  "rand",
 ]

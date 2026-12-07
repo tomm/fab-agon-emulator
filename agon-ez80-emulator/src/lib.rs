@@ -3,6 +3,7 @@ pub mod debugger;
 mod f92_watchdog;
 pub mod gpio;
 mod gpio_video;
+mod hostfs;
 mod i2c;
 mod mos;
 mod prt_timer;
