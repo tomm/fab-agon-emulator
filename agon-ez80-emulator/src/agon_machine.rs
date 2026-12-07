@@ -693,7 +693,7 @@ impl AgonMachine {
         }
     }
 
-    fn hostfs_mos_f_getlabel(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_getlabel(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let mut buf = self._peek24(cpu.state.sp() + 6);
         let label = "hostfs";
         for b in label.bytes() {
@@ -709,7 +709,7 @@ impl AgonMachine {
         env.subroutine_return();
     }
 
-    fn hostfs_mos_f_getcwd(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_getcwd(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let mut buf = self._peek24(cpu.state.sp() + 3);
         let cwd = self.mos_current_dir.0.clone();
         self.poke(buf, 47); // leading slash
@@ -727,7 +727,7 @@ impl AgonMachine {
         env.subroutine_return();
     }
 
-    fn hostfs_mos_f_close(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_close(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let fptr = self._peek24(cpu.state.sp() + 3);
 
         if self.debug_hostfs {
@@ -743,7 +743,7 @@ impl AgonMachine {
         Environment::new(&mut cpu.state, self).subroutine_return();
     }
 
-    fn hostfs_mos_f_gets(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_gets(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let buf = self._peek24(cpu.state.sp() + 3);
         let max_len = self._peek24(cpu.state.sp() + 6);
         let fptr = self._peek24(cpu.state.sp() + 9);
@@ -803,7 +803,7 @@ impl AgonMachine {
         env.subroutine_return();
     }
 
-    fn hostfs_mos_f_putc(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_putc(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let ch = self._peek24(cpu.state.sp() + 3);
         let fptr = self._peek24(cpu.state.sp() + 6);
 
@@ -836,7 +836,7 @@ impl AgonMachine {
         env.subroutine_return();
     }
 
-    fn hostfs_mos_f_write(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_write(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let fptr = self._peek24(cpu.state.sp() + 3);
         let buf = self._peek24(cpu.state.sp() + 6);
         let num = self._peek24(cpu.state.sp() + 9);
@@ -880,7 +880,7 @@ impl AgonMachine {
         env.subroutine_return();
     }
 
-    fn hostfs_mos_f_read(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_read(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let fptr = self._peek24(cpu.state.sp() + 3);
         let mut buf = self._peek24(cpu.state.sp() + 6);
         let len = self._peek24(cpu.state.sp() + 9);
@@ -926,7 +926,7 @@ impl AgonMachine {
         env.subroutine_return();
     }
 
-    fn hostfs_mos_f_closedir(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_closedir(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let dir_ptr = self._peek24(cpu.state.sp() + 3);
         // closes on Drop
         self.open_dirs.remove(&dir_ptr);
@@ -1003,7 +1003,7 @@ impl AgonMachine {
         );
     }
 
-    fn hostfs_mos_f_readdir(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_readdir(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let dir_ptr = self._peek24(cpu.state.sp() + 3);
         let file_info_ptr = self._peek24(cpu.state.sp() + 6);
 
@@ -1051,7 +1051,7 @@ impl AgonMachine {
         Environment::new(&mut cpu.state, self).subroutine_return();
     }
 
-    fn hostfs_mos_f_mkdir(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_mkdir(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let dir_name = mos::get_mos_path_string(self, self._peek24(cpu.state.sp() + 3));
 
         if self.debug_hostfs {
@@ -1084,7 +1084,7 @@ impl AgonMachine {
         Environment::new(&mut cpu.state, self).subroutine_return();
     }
 
-    fn hostfs_mos_f_rename(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_rename(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let old_name = mos::get_mos_path_string(self, self._peek24(cpu.state.sp() + 3));
         let new_name = mos::get_mos_path_string(self, self._peek24(cpu.state.sp() + 6));
 
@@ -1112,7 +1112,7 @@ impl AgonMachine {
         Environment::new(&mut cpu.state, self).subroutine_return();
     }
 
-    fn hostfs_mos_f_chdir(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_chdir(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let cd_to_ptr = self._peek24(cpu.state.sp() + 3);
         let cd_to = mos::get_mos_path_string(self, cd_to_ptr);
 
@@ -1144,7 +1144,7 @@ impl AgonMachine {
         Environment::new(&mut cpu.state, self).subroutine_return();
     }
 
-    fn hostfs_mos_f_mount(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_mount(&mut self, cpu: &mut Cpu<AgonMachine>) {
         // Reset the current directory
         self.mos_current_dir = MosPath(std::path::PathBuf::new());
 
@@ -1153,7 +1153,7 @@ impl AgonMachine {
         Environment::new(&mut cpu.state, self).subroutine_return();
     }
 
-    fn hostfs_mos_f_unlink(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_unlink(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let path_str = {
             let ptr = self._peek24(cpu.state.sp() + 3);
             mos::get_mos_path_string(self, ptr)
@@ -1208,7 +1208,7 @@ impl AgonMachine {
         Environment::new(&mut cpu.state, self).subroutine_return();
     }
 
-    fn hostfs_mos_f_opendir(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_opendir(&mut self, cpu: &mut Cpu<AgonMachine>) {
         //fr = f_opendir(&dir, path);
         let dir_ptr = self._peek24(cpu.state.sp() + 3);
         let path_ptr = self._peek24(cpu.state.sp() + 6);
@@ -1297,7 +1297,7 @@ impl AgonMachine {
         self.mos_path_to_host_path(&rel_path)
     }
 
-    fn hostfs_mos_f_truncate(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_truncate(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let fptr = self._peek24(cpu.state.sp() + 3);
 
         // truncate from current file position cursor
@@ -1330,7 +1330,7 @@ impl AgonMachine {
         Environment::new(&mut cpu.state, self).subroutine_return();
     }
 
-    fn hostfs_mos_f_lseek(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_lseek(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let fptr = self._peek24(cpu.state.sp() + 3);
         let offset = self._peek32(cpu.state.sp() + 6);
 
@@ -1359,7 +1359,7 @@ impl AgonMachine {
         Environment::new(&mut cpu.state, self).subroutine_return();
     }
 
-    fn hostfs_mos_f_stat(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_stat(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let path_str = {
             let ptr = self._peek24(cpu.state.sp() + 3);
             mos::get_mos_path_string(self, ptr)
@@ -1409,7 +1409,7 @@ impl AgonMachine {
         Environment::new(&mut cpu.state, self).subroutine_return();
     }
 
-    fn hostfs_mos_f_open(&mut self, cpu: &mut Cpu) {
+    fn hostfs_mos_f_open(&mut self, cpu: &mut Cpu<AgonMachine>) {
         let fptr = self._peek24(cpu.state.sp() + 3);
         let filename = {
             let ptr = self._peek24(cpu.state.sp() + 6);
@@ -1478,7 +1478,7 @@ impl AgonMachine {
         }
     }
 
-    fn take_watchdog_event(&mut self, cpu: &mut Cpu) {
+    fn take_watchdog_event(&mut self, cpu: &mut Cpu<AgonMachine>) {
         match self.watchdog.take_expiry() {
             Some(f92_watchdog::Expiry::Nmi) => cpu.signal_nmi(),
             Some(f92_watchdog::Expiry::ChipReset) => {
@@ -1495,7 +1495,7 @@ impl AgonMachine {
         }
     }
 
-    fn reset_from_watchdog(&mut self, cpu: &mut Cpu) {
+    fn reset_from_watchdog(&mut self, cpu: &mut Cpu<AgonMachine>) {
         cpu.reset_ez80_state();
         self.reset_hold_cycles = F92_RESET_HOLD_CYCLES;
         // Outstanding batched clocks precede the new peripheral register
@@ -1522,14 +1522,14 @@ impl AgonMachine {
     }
 
     #[inline]
-    fn finish_watchdog_step(&mut self, cpu: &mut Cpu) {
+    fn finish_watchdog_step(&mut self, cpu: &mut Cpu<AgonMachine>) {
         self.settle_watchdog_cycles();
         self.watchdog_cycle_cursor = None;
         self.take_watchdog_event(cpu);
     }
 
     #[inline]
-    pub fn execute_instruction(&mut self, cpu: &mut Cpu) {
+    pub fn execute_instruction(&mut self, cpu: &mut Cpu<AgonMachine>) {
         if self.reset_hold_cycles != 0 {
             self.reset_hold_cycles -= 1;
             self.use_cycles(1);
@@ -1628,7 +1628,7 @@ impl AgonMachine {
             // Keep Fab's existing four-clock HALT step.
             self.use_cycles(4);
         } else {
-            cpu.fast_execute_instruction(self);
+            cpu.execute_instruction(self);
         }
         self.finish_watchdog_step(cpu);
     }
@@ -1656,7 +1656,7 @@ impl AgonMachine {
     }
 
     #[inline]
-    fn fire_interrupt(&mut self, cpu: &mut Cpu, vector: u32) {
+    fn fire_interrupt(&mut self, cpu: &mut Cpu<AgonMachine>, vector: u32) {
         // A maskable interrupt releases the CPU from HALT before vectoring.
         cpu.state.halted = false;
         self.watchdog_cycle_cursor = Some(self.cycle_counter.get());
@@ -1667,7 +1667,7 @@ impl AgonMachine {
     #[inline]
     pub fn fire_gpio_interrupts(
         &mut self,
-        cpu: &mut Cpu,
+        cpu: &mut Cpu<AgonMachine>,
         vector_base: u32,
         interrupts_due: u8,
     ) -> bool {
@@ -1683,7 +1683,7 @@ impl AgonMachine {
     }
 
     #[inline]
-    pub fn do_interrupts(&mut self, cpu: &mut Cpu) {
+    pub fn do_interrupts(&mut self, cpu: &mut Cpu<AgonMachine>) {
         if self.reset_hold_cycles == 0 && cpu.state.reg.get_iff1() {
             // Interrupts in priority order
             for i in 0..self.prt_timers.len() {
@@ -1728,14 +1728,18 @@ impl AgonMachine {
     }
 
     #[inline]
-    fn debugger_tick(&mut self, debugger: &mut Option<debugger::DebuggerServer>, cpu: &mut Cpu) {
+    fn debugger_tick(
+        &mut self,
+        debugger: &mut Option<debugger::DebuggerServer>,
+        cpu: &mut Cpu<AgonMachine>,
+    ) {
         if let Some(ref mut ds) = debugger {
             ds.tick(self, cpu);
         }
     }
 
     pub fn start(&mut self, debugger_con: Option<debugger::DebuggerConnection>) {
-        let mut cpu = Cpu::new_ez80();
+        let mut cpu: Cpu<AgonMachine> = Cpu::new_ez80();
         let mut debugger = if debugger_con.is_some() {
             Some(debugger::DebuggerServer::new(debugger_con.unwrap()))
         } else {

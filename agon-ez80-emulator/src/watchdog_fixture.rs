@@ -13,7 +13,7 @@ impl uart::SerialLink for DisconnectedSerial {
         true
     }
 }
-pub(super) fn fixture(precision: i32) -> (AgonMachine, Cpu) {
+pub(super) fn fixture(precision: i32) -> (AgonMachine, Cpu<AgonMachine>) {
     let (tx, _) = std::sync::mpsc::channel();
     let mut m = AgonMachine::new(AgonMachineConfig {
         uart0_link: Box::new(DisconnectedSerial),
