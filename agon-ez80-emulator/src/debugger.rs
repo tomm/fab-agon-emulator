@@ -104,7 +104,11 @@ impl DebuggerServer {
         }
     }
 
-    fn on_out_of_bounds(&mut self, machine: &mut AgonMachine, cpu: &mut ez80::Cpu) -> bool {
+    fn on_out_of_bounds(
+        &mut self,
+        machine: &mut AgonMachine,
+        cpu: &mut ez80::Cpu<AgonMachine>,
+    ) -> bool {
         if let Some(address) = machine.mem_out_of_bounds.get() {
             self.con
                 .tx
@@ -122,7 +126,7 @@ impl DebuggerServer {
         }
     }
 
-    fn on_unhandled_io(&mut self, machine: &mut AgonMachine, cpu: &mut ez80::Cpu) {
+    fn on_unhandled_io(&mut self, machine: &mut AgonMachine, cpu: &mut ez80::Cpu<AgonMachine>) {
         // An IO-space read or write occurred, that didn't correspond to
         // any EZ80F92 peripherals
         //
@@ -157,7 +161,7 @@ impl DebuggerServer {
     }
 
     /// Called before each instruction is executed
-    pub fn tick(&mut self, machine: &mut AgonMachine, cpu: &mut ez80::Cpu) {
+    pub fn tick(&mut self, machine: &mut AgonMachine, cpu: &mut ez80::Cpu<AgonMachine>) {
         let pc = cpu.state.pc();
 
         // catch out of bounds memory accesses
@@ -198,7 +202,12 @@ impl DebuggerServer {
         machine.mem_out_of_bounds.set(None);
     }
 
-    fn handle_debug_cmd(&mut self, cmd: &DebugCmd, machine: &mut AgonMachine, cpu: &mut ez80::Cpu) {
+    fn handle_debug_cmd(
+        &mut self,
+        cmd: &DebugCmd,
+        machine: &mut AgonMachine,
+        cpu: &mut ez80::Cpu<AgonMachine>,
+    ) {
         let pc = cpu.state.pc();
 
         match cmd {
@@ -340,7 +349,7 @@ impl DebuggerServer {
     fn send_disassembly(
         &self,
         machine: &mut AgonMachine,
-        cpu: &mut ez80::Cpu,
+        cpu: &mut ez80::Cpu<AgonMachine>,
         adl_override: Option<bool>,
         start: u32,
         end: u32,
@@ -357,7 +366,13 @@ impl DebuggerServer {
             .unwrap();
     }
 
-    fn send_mem(&self, machine: &mut AgonMachine, cpu: &mut ez80::Cpu, start: u32, len: u32) {
+    fn send_mem(
+        &self,
+        machine: &mut AgonMachine,
+        cpu: &mut ez80::Cpu<AgonMachine>,
+        start: u32,
+        len: u32,
+    ) {
         let env = Environment::new(&mut cpu.state, machine);
         let mut data = vec![];
 
@@ -368,7 +383,7 @@ impl DebuggerServer {
         self.con.tx.send(DebugResp::Memory { start, data }).unwrap();
     }
 
-    fn send_state(&self, machine: &mut AgonMachine, cpu: &mut ez80::Cpu) {
+    fn send_state(&self, machine: &mut AgonMachine, cpu: &mut ez80::Cpu<AgonMachine>) {
         let mut stack: [u8; 16] = [0; 16];
         let pc_instruction: String;
 
@@ -403,7 +418,7 @@ impl DebuggerServer {
             .unwrap();
     }
 
-    fn send_registers(&self, cpu: &mut ez80::Cpu) {
+    fn send_registers(&self, cpu: &mut ez80::Cpu<AgonMachine>) {
         self.con
             .tx
             .send(DebugResp::Registers(cpu.registers().clone()))

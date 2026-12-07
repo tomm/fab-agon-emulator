@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "agon-cli-emulator"
-version = "1.2.6"
+version = "1.3.0-beta1"
 dependencies = [
  "agon-ez80-emulator",
  "agon-light-emulator-debugger",
@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "agon-ez80-emulator"
-version = "1.2.6"
+version = "1.3.0-beta1"
 dependencies = [
  "chrono",
  "ez80",
@@ -24,7 +24,7 @@ dependencies = [
 
 [[package]]
 name = "agon-light-emulator-debugger"
-version = "1.2.6"
+version = "1.3.0-beta1"
 dependencies = [
  "agon-ez80-emulator",
  "ctrlc",
@@ -176,12 +176,12 @@ dependencies = [
 
 [[package]]
 name = "ez80"
-version = "0.4.3"
-source = "git+https://github.com/tomm/ez80.git?rev=13c151e89f520b3bae3343bea9d67d06e8037cfa#13c151e89f520b3bae3343bea9d67d06e8037cfa"
+version = "0.9.0"
+source = "git+https://github.com/tomm/ez80.git?tag=v0.9.0#967158d58d4be5234c97d9674a4ac1905ff07a1b"
 
 [[package]]
 name = "fab-agon-emulator"
-version = "1.2.6"
+version = "1.3.0-beta1"
 dependencies = [
  "agon-ez80-emulator",
  "agon-light-emulator-debugger",
