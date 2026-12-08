@@ -103,7 +103,11 @@ fn do_cmd(cmd: parser::Cmd, tx: &Sender<DebugCmd>, rx: &Receiver<DebugResp>, sta
 
 fn eval_cmd(text: &str, tx: &Sender<DebugCmd>, rx: &Receiver<DebugResp>, state: &EmuState) {
     match parser::parse_cmd(&mut parser::tokenize(text).into_iter().peekable()) {
-        Ok(cmd) => do_cmd(cmd, tx, rx, state),
+        Ok(cmds) => {
+            for cmd in cmds {
+                do_cmd(cmd, tx, rx, state);
+            }
+        }
         Err(msg) => println!("{color_red}{}{color_reset}", msg),
     }
 }

@@ -60,53 +60,50 @@ fn expect_end_of_cmd(tokens: &mut Tokens) -> Result<(), String> {
     }
 }
 
-pub fn parse_cmd(tokens: &mut Tokens) -> Result<Cmd, String> {
-    if let Some(tok) = tokens.next() {
-        match str::to_lowercase(tok).as_str() {
+pub fn parse_cmd(tokens: &mut Tokens) -> Result<Vec<Cmd>, String> {
+    let mut commands = vec![];
+
+    while let Some(tok) = tokens.next() {
+        let cmd = match str::to_lowercase(tok).as_str() {
             "triggers" => {
                 expect_end_of_cmd(tokens)?;
-                Ok(Cmd::Core(DebugCmd::ListTriggers))
+                Cmd::Core(DebugCmd::ListTriggers)
             }
             "trigger" => {
                 if let Some(addr) = parse_number(tokens) {
                     let mut actions = vec![];
-                    loop {
-                        match parse_cmd(tokens)? {
+
+                    // Reject invalid actions
+                    for a in parse_cmd(tokens)? {
+                        match a {
                             Cmd::Core(a @ DebugCmd::AddTrigger(_)) => {
                                 return Err(format!("Invalid action to trigger: {:?}", a));
                             }
-                            Cmd::Core(a) => actions.push(a),
-                            Cmd::End => break,
+                            Cmd::Core(a) => {
+                                actions.push(a);
+                            }
                             a => {
                                 return Err(format!("Invalid action to trigger: {:?}", a));
                             }
                         }
-                        if let Some(&t) = tokens.peek() {
-                            if t != ":" {
-                                break;
-                            } else {
-                                tokens.next();
-                            }
-                        }
                     }
-                    expect_end_of_cmd(tokens)?;
                     let trigger = DebugCmd::AddTrigger(Trigger {
                         address: addr,
                         once: false,
                         actions,
                     });
-                    Ok(Cmd::Core(trigger))
+                    Cmd::Core(trigger)
                 } else {
-                    Err(format!("trigger expects an address argument"))
+                    return Err(format!("trigger expects an address argument"));
                 }
             }
             "pause" => {
                 expect_end_of_cmd(tokens)?;
-                Ok(Cmd::Core(DebugCmd::Pause(PauseReason::DebuggerRequested)))
+                Cmd::Core(DebugCmd::Pause(PauseReason::DebuggerRequested))
             }
             "help" => {
                 expect_end_of_cmd(tokens)?;
-                Ok(Cmd::UiHelp)
+                Cmd::UiHelp
             }
             "info" => {
                 if tokens
@@ -114,84 +111,84 @@ pub fn parse_cmd(tokens: &mut Tokens) -> Result<Cmd, String> {
                     .is_some_and(|s| s.to_lowercase() == "breakpoints")
                 {
                     expect_end_of_cmd(tokens)?;
-                    Ok(Cmd::Core(DebugCmd::ListTriggers))
+                    Cmd::Core(DebugCmd::ListTriggers)
                 } else {
-                    Err("Unknown info type".to_string())
+                    return Err("Unknown info type".to_string());
                 }
             }
             "delete" => {
                 if let Some(addr) = parse_number(tokens) {
                     expect_end_of_cmd(tokens)?;
-                    Ok(Cmd::Core(DebugCmd::DeleteTrigger(addr)))
+                    Cmd::Core(DebugCmd::DeleteTrigger(addr))
                 } else {
-                    Err(format!("delete expects an address argument"))
+                    return Err(format!("delete expects an address argument"));
                 }
             }
             "br" | "break" => {
                 if let Some(addr) = parse_number(tokens) {
                     expect_end_of_cmd(tokens)?;
-                    Ok(Cmd::Core(DebugCmd::AddTrigger(Trigger {
+                    Cmd::Core(DebugCmd::AddTrigger(Trigger {
                         address: addr,
                         once: false,
                         actions: vec![
                             DebugCmd::Pause(PauseReason::DebuggerBreakpoint),
                             DebugCmd::GetState,
                         ],
-                    })))
+                    }))
                 } else {
-                    Err(format!("break <address>"))
+                    return Err(format!("break <address>"));
                 }
             }
             "exit" => {
                 expect_end_of_cmd(tokens)?;
-                Ok(Cmd::UiExit)
+                Cmd::UiExit
             }
             "n" | "next" => {
                 expect_end_of_cmd(tokens)?;
-                Ok(Cmd::Core(DebugCmd::StepOver))
+                Cmd::Core(DebugCmd::StepOver)
             }
             "s" | "step" => {
                 expect_end_of_cmd(tokens)?;
-                Ok(Cmd::Core(DebugCmd::Step))
+                Cmd::Core(DebugCmd::Step)
             }
             "trace" => {
                 if parse_exact(tokens, "on") {
                     expect_end_of_cmd(tokens)?;
-                    Ok(Cmd::Core(DebugCmd::SetTrace(true)))
+                    Cmd::Core(DebugCmd::SetTrace(true))
                 } else if parse_exact(tokens, "off") {
                     expect_end_of_cmd(tokens)?;
-                    Ok(Cmd::Core(DebugCmd::SetTrace(false)))
+                    Cmd::Core(DebugCmd::SetTrace(false))
                 } else {
-                    Err(format!("expected 'on' or 'off'"))
+                    return Err(format!("expected 'on' or 'off'"));
                 }
             }
             "registers" => {
                 expect_end_of_cmd(tokens)?;
-                Ok(Cmd::Core(DebugCmd::GetRegisters))
+                Cmd::Core(DebugCmd::GetRegisters)
             }
             "mem" | "memory" => {
                 let start_ = parse_number(tokens);
                 if let Some(start) = start_ {
                     let len = parse_number(tokens).unwrap_or(16);
                     expect_end_of_cmd(tokens)?;
-                    Ok(Cmd::Core(DebugCmd::GetMemory { start, len }))
+                    Cmd::Core(DebugCmd::GetMemory { start, len })
                 } else if parse_exact(tokens, "pc") {
                     let len = parse_number(tokens).unwrap_or(16);
                     expect_end_of_cmd(tokens)?;
-                    Ok(Cmd::Core(DebugCmd::GetMemoryAtPC { len }))
+                    Cmd::Core(DebugCmd::GetMemoryAtPC { len })
                 } else {
                     if let Some(reg) = parse_reg16(tokens) {
                         let len = parse_number(tokens).unwrap_or(16);
                         expect_end_of_cmd(tokens)?;
-                        Ok(Cmd::Core(DebugCmd::GetMemoryAtReg { reg, len }))
+                        Cmd::Core(DebugCmd::GetMemoryAtReg { reg, len })
                     } else {
-                        Err(format!("mem <start> [len]"))
+                        return Err(format!("mem <start> [len]"));
                     }
                 }
             }
             "." | "state" => {
                 expect_end_of_cmd(tokens)?;
-                Ok(Cmd::Core(DebugCmd::GetState))
+                Cmd::Core(DebugCmd::GetState)
             }
             mode @ ("dis16" | "dis24" | "dis" | "disassemble") => {
                 let adl = match mode {
@@ -203,28 +200,36 @@ pub fn parse_cmd(tokens: &mut Tokens) -> Result<Cmd, String> {
                 if let Some(start) = start {
                     let end = parse_number(tokens).unwrap_or(start + 0x20);
                     expect_end_of_cmd(tokens)?;
-                    Ok(Cmd::Core(DebugCmd::Disassemble { adl, start, end }))
+                    Cmd::Core(DebugCmd::Disassemble { adl, start, end })
                 } else {
-                    Ok(Cmd::Core(DebugCmd::DisassemblePc { adl }))
+                    Cmd::Core(DebugCmd::DisassemblePc { adl })
                 }
             }
             "c" | "continue" => {
                 expect_end_of_cmd(tokens)?;
-                Ok(Cmd::Core(DebugCmd::Continue))
+                Cmd::Core(DebugCmd::Continue)
             }
             _ => {
                 if tok.chars().nth(0) == Some('"') {
                     // string token
                     expect_end_of_cmd(tokens)?;
-                    Ok(Cmd::Core(DebugCmd::Message(tok.to_string())))
+                    Cmd::Core(DebugCmd::Message(tok.to_string()))
                 } else {
-                    Err(format!("Unknown command: {}", tok))
+                    return Err(format!("Unknown command: {}", tok));
                 }
             }
+        };
+        commands.push(cmd);
+
+        // Can have multiple commands separated by colon
+        match tokens.next() {
+            Some(":") => {}
+            Some(t) => return Err(format!("Unexpected token: {}", t)),
+            None => break,
         }
-    } else {
-        Ok(Cmd::End)
     }
+
+    Ok(commands)
 }
 
 /** Case-insensitive */
