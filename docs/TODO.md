@@ -1,6 +1,6 @@
 # TODO
 
-- [ ] make debugger commands case-insensitive
+- [x] make debugger commands case-insensitive
 - [ ] allow multiple debugger commands on one line (separated by : maybe)
 
 ## v1.3+

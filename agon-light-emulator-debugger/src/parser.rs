@@ -62,7 +62,7 @@ fn expect_end_of_cmd(tokens: &mut Tokens) -> Result<(), String> {
 
 pub fn parse_cmd(tokens: &mut Tokens) -> Result<Cmd, String> {
     if let Some(tok) = tokens.next() {
-        match tok {
+        match str::to_lowercase(tok).as_str() {
             "triggers" => {
                 expect_end_of_cmd(tokens)?;
                 Ok(Cmd::Core(DebugCmd::ListTriggers))
@@ -108,13 +108,17 @@ pub fn parse_cmd(tokens: &mut Tokens) -> Result<Cmd, String> {
                 expect_end_of_cmd(tokens)?;
                 Ok(Cmd::UiHelp)
             }
-            "info" => match tokens.next() {
-                Some("breakpoints") => {
+            "info" => {
+                if tokens
+                    .next()
+                    .is_some_and(|s| s.to_lowercase() == "breakpoints")
+                {
                     expect_end_of_cmd(tokens)?;
                     Ok(Cmd::Core(DebugCmd::ListTriggers))
+                } else {
+                    Err("Unknown info type".to_string())
                 }
-                _ => Err("Unknown info type".to_string()),
-            },
+            }
             "delete" => {
                 if let Some(addr) = parse_number(tokens) {
                     expect_end_of_cmd(tokens)?;
@@ -171,7 +175,7 @@ pub fn parse_cmd(tokens: &mut Tokens) -> Result<Cmd, String> {
                     let len = parse_number(tokens).unwrap_or(16);
                     expect_end_of_cmd(tokens)?;
                     Ok(Cmd::Core(DebugCmd::GetMemory { start, len }))
-                } else if parse_exact_caseinsensitive(tokens, "pc") {
+                } else if parse_exact(tokens, "pc") {
                     let len = parse_number(tokens).unwrap_or(16);
                     expect_end_of_cmd(tokens)?;
                     Ok(Cmd::Core(DebugCmd::GetMemoryAtPC { len }))
@@ -223,17 +227,8 @@ pub fn parse_cmd(tokens: &mut Tokens) -> Result<Cmd, String> {
     }
 }
 
+/** Case-insensitive */
 fn parse_exact(tokens: &mut Tokens, expected: &str) -> bool {
-    match tokens.peek() {
-        Some(&s) if s == expected => {
-            tokens.next();
-            true
-        }
-        _ => false,
-    }
-}
-
-fn parse_exact_caseinsensitive(tokens: &mut Tokens, expected: &str) -> bool {
     match tokens.peek() {
         Some(&s) if s.to_lowercase() == expected.to_lowercase() => {
             tokens.next();
