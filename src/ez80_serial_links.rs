@@ -17,27 +17,18 @@ impl SerialLink for DummySerialLink {
 }
 
 pub struct Ez80ToVdpSerialLink {
-    pub z80_uart0_is_cts: libloading::Symbol<'static, unsafe extern "C" fn() -> bool>,
-    pub z80_send_to_vdp: libloading::Symbol<'static, unsafe extern "C" fn(b: u8)>,
-    pub z80_recv_from_vdp: libloading::Symbol<'static, unsafe extern "C" fn(out: *mut u8) -> bool>,
+    pub uart0: Box<dyn crate::vdp_interface::VdpUart0Link>,
 }
 
 impl SerialLink for Ez80ToVdpSerialLink {
     fn send(&mut self, byte: u8) {
-        unsafe { (*self.z80_send_to_vdp)(byte) }
+        self.uart0.z80_send_to_vdp(byte);
     }
     fn recv(&mut self) -> Option<u8> {
-        let mut data: u8 = 0;
-        unsafe {
-            if !(*self.z80_recv_from_vdp)(&mut data as *mut u8) {
-                None
-            } else {
-                Some(data)
-            }
-        }
+        self.uart0.z80_recv_from_vdp()
     }
     fn read_clear_to_send(&mut self) -> bool {
-        unsafe { (*self.z80_uart0_is_cts)() }
+        self.uart0.z80_uart0_is_cts()
     }
 }
 

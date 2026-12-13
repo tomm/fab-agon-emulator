@@ -126,6 +126,7 @@ extern "C" void copyVgaFramebuffer(int *outWidth, int *outHeight, void *buffer, 
 	if (vga == nullptr) {
 		*outWidth = 640;
 		*outHeight = 480;
+		*frameRateHz = 60;
 		memset(buffer, 0, 640*480*3);
 		return;
 	}

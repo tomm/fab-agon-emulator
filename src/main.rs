@@ -1,4 +1,5 @@
 use crate::parse_args::parse_args;
+use crate::vdp_interface::VdpTrait;
 use agon_ez80_emulator::debugger::{DebugCmd, DebugResp, DebuggerConnection, PauseReason, Trigger};
 use agon_ez80_emulator::{gpio, AgonMachine, AgonMachineConfig, GpioVgaFrame, RamInit, SerialLink};
 use sdl3;
@@ -76,7 +77,7 @@ pub fn main_loop() -> i32 {
         args.verbose,
     );
 
-    unsafe { (*vdp_interface.setVdpDebugLogging)(args.verbose) }
+    vdp_interface.set_debug_logging(args.verbose);
 
     if let Some(path) = &args.printer_file {
         let c_path = match std::ffi::CString::new(path.as_str()) {
@@ -86,7 +87,7 @@ pub fn main_loop() -> i32 {
                 std::process::exit(-1);
             }
         };
-        if !unsafe { (*vdp_interface.vdp_set_printer_file)(c_path.as_ptr()) } {
+        if !vdp_interface.vdp_set_printer_file(path) {
             eprintln!("Could not open --printer-file for writing: {}", path);
             std::process::exit(-1);
         }
@@ -172,6 +173,7 @@ pub fn main_loop() -> i32 {
         let _emulator_shutdown = emulator_shutdown.clone();
         let soft_reset_ez80 = soft_reset.clone();
         let gpios_ = gpios.clone();
+        let uart0 = vdp_interface.get_uart0_link();
 
         thread::Builder::new()
             .name("ez80".to_string())
@@ -221,11 +223,7 @@ pub fn main_loop() -> i32 {
                     } else {
                         RamInit::Random
                     },
-                    uart0_link: Box::new(ez80_serial_links::Ez80ToVdpSerialLink {
-                        z80_uart0_is_cts: vdp_interface.z80_uart0_is_cts.clone(),
-                        z80_send_to_vdp: vdp_interface.z80_send_to_vdp.clone(),
-                        z80_recv_from_vdp: vdp_interface.z80_recv_from_vdp.clone(),
-                    }),
+                    uart0_link: Box::new(ez80_serial_links::Ez80ToVdpSerialLink { uart0: uart0 }),
                     uart1_link: uart1_serial.unwrap_or(uart1_dummy),
                     gpios: gpios_,
                     soft_reset: soft_reset_ez80,
@@ -247,7 +245,8 @@ pub fn main_loop() -> i32 {
                 machine.start(debugger_con);
                 panic!("ez80 cpu thread terminated");
             })
-    };
+    }
+    .unwrap();
 
     let sdl_context = sdl3::init().unwrap();
     let video_subsystem = sdl_context.video().unwrap();
@@ -292,7 +291,7 @@ pub fn main_loop() -> i32 {
             },
             audio::VdpAudioStream {
                 buffer: vec![],
-                getAudioSamples: vdp_interface.getAudioSamples,
+                getAudioSamples: None, //vdp_interface.getAudioSamples,
             },
         )?;
 
@@ -315,15 +314,7 @@ pub fn main_loop() -> i32 {
     .ok();
 
     // VDP thread
-    let _vdp_thread = thread::Builder::new()
-        .name("VDP".to_string())
-        .spawn(move || unsafe {
-            if let Some(scr_mode) = args.scr_mode {
-                (*vdp_interface.set_startup_screen_mode)(scr_mode);
-            }
-            (*vdp_interface.vdp_setup)();
-            (*vdp_interface.vdp_loop)();
-        });
+    let _vdp_thread = vdp_interface.vdp_start(args.scr_mode);
 
     let mut screen_scale = args.screen_scale;
     let mut is_fullscreen = args.fullscreen;
@@ -435,9 +426,7 @@ pub fn main_loop() -> i32 {
                 gpios.b.set_input_pin(1, false);
             }
             // signal vblank to VDP
-            unsafe {
-                (*vdp_interface.signal_vblank)();
-            }
+            vdp_interface.signal_vblank();
 
             // shutdown if requested (atomic could be set from the debugger)
             if emulator_shutdown.load(std::sync::atomic::Ordering::Relaxed) {
@@ -451,10 +440,8 @@ pub fn main_loop() -> i32 {
                         for b in text.chars() {
                             let vk = ascii2vk::ascii2vk(b);
                             if vk > 0 {
-                                unsafe {
-                                    (*vdp_interface.sendVKeyEventToFabgl)(vk, 1);
-                                    (*vdp_interface.sendVKeyEventToFabgl)(vk, 0);
-                                }
+                                vdp_interface.send_vkey_event(vk, true);
+                                vdp_interface.send_vkey_event(vk, false);
                             }
                         }
                     }
@@ -482,10 +469,8 @@ pub fn main_loop() -> i32 {
                                 }
                                 Some(sdl3::keyboard::Keycode::C) => {
                                     // caps-lock
-                                    unsafe {
-                                        (*vdp_interface.sendPS2KbEventToFabgl)(0x58, 1);
-                                        (*vdp_interface.sendPS2KbEventToFabgl)(0x58, 0);
-                                    }
+                                    vdp_interface.send_ps2_event(0x58, true);
+                                    vdp_interface.send_ps2_event(0x58, false);
                                     true
                                 }
                                 Some(sdl3::keyboard::Keycode::F) => {
@@ -493,9 +478,7 @@ pub fn main_loop() -> i32 {
                                     break 'inner;
                                 }
                                 Some(sdl3::keyboard::Keycode::M) => {
-                                    unsafe {
-                                        (*vdp_interface.dump_vdp_mem_stats)();
-                                    }
+                                    vdp_interface.dump_vdp_mem_stats();
                                     true
                                 }
                                 Some(sdl3::keyboard::Keycode::Q) => {
@@ -529,9 +512,7 @@ pub fn main_loop() -> i32 {
                                 sdl2ps2::sdl2ps2(scancode.unwrap(), args.swap_caps_and_ctrl);
                             if ps2scancode > 0 {
                                 if sdl2ps2::is_not_ascii(scancode.unwrap()) || !args.osk {
-                                    unsafe {
-                                        (*vdp_interface.sendPS2KbEventToFabgl)(ps2scancode, 1);
-                                    }
+                                    vdp_interface.send_ps2_event(ps2scancode, true);
                                 }
                             }
                         }
@@ -540,9 +521,7 @@ pub fn main_loop() -> i32 {
                         let ps2scancode =
                             sdl2ps2::sdl2ps2(scancode.unwrap(), args.swap_caps_and_ctrl);
                         if ps2scancode > 0 {
-                            unsafe {
-                                (*vdp_interface.sendPS2KbEventToFabgl)(ps2scancode, 0);
-                            }
+                            vdp_interface.send_ps2_event(ps2scancode, false);
                         }
                     }
                     Event::MouseButtonUp { mouse_btn, .. } => {
@@ -553,9 +532,7 @@ pub fn main_loop() -> i32 {
                             _ => !0,
                         };
                         let packet: [u8; 4] = [8 | mouse_btn_state, 0, 0, 0];
-                        unsafe {
-                            (*vdp_interface.sendHostMouseEventToFabgl)(&packet[0] as *const u8);
-                        }
+                        vdp_interface.send_mouse_event(&packet);
                     }
                     Event::MouseButtonDown { mouse_btn, .. } => {
                         mouse_btn_state |= match mouse_btn {
@@ -565,9 +542,7 @@ pub fn main_loop() -> i32 {
                             _ => 0,
                         };
                         let packet: [u8; 4] = [8 | mouse_btn_state, 0, 0, 0];
-                        unsafe {
-                            (*vdp_interface.sendHostMouseEventToFabgl)(&packet[0] as *const u8);
-                        }
+                        vdp_interface.send_mouse_event(&packet);
                     }
                     Event::MouseWheel { y, .. } => {
                         let mut packet: [u8; 4] = [8 | mouse_btn_state, 0, 0, 0];
@@ -578,9 +553,7 @@ pub fn main_loop() -> i32 {
                         } else {
                             0
                         };
-                        unsafe {
-                            (*vdp_interface.sendHostMouseEventToFabgl)(&packet[0] as *const u8);
-                        }
+                        vdp_interface.send_mouse_event(&packet);
                     }
                     Event::MouseMotion { xrel, yrel, .. } => {
                         let x = (xrel * args.mouse_accel).clamp(-256.0, 255.0) as i32;
@@ -592,9 +565,7 @@ pub fn main_loop() -> i32 {
                         packet[0] |= if x < 0 { 0x10 } else { 0 };
                         packet[0] |= if y < 0 { 0x20 } else { 0 };
 
-                        unsafe {
-                            (*vdp_interface.sendHostMouseEventToFabgl)(&packet[0] as *const u8);
-                        }
+                        vdp_interface.send_mouse_event(&packet);
                     }
                     Event::JoyHatMotion {
                         which,
@@ -688,14 +659,11 @@ pub fn main_loop() -> i32 {
 
                 // otherwise show VDP image
                 if video_src == VideoSource::Vdp || got_gpio_vga_sync == 0 {
-                    unsafe {
-                        (*vdp_interface.copyVgaFramebuffer)(
-                            &mut w as *mut u32,
-                            &mut h as *mut u32,
-                            &mut vgabuf[0] as *mut u8,
-                            &mut frame_rate_hz as *mut f32,
-                        );
-                    }
+                    let frame = vdp_interface.get_video_frame();
+                    w = frame.width as u32;
+                    h = frame.height as u32;
+                    frame_rate_hz = (1e6 / frame.frame_period_us) as f32;
+                    vgabuf[..frame.rgb888.len()].copy_from_slice(&frame.rgb888);
                 }
 
                 if w != mode_w || h != mode_h {
@@ -769,9 +737,8 @@ pub fn main_loop() -> i32 {
     emulator_shutdown.store(true, std::sync::atomic::Ordering::Relaxed);
 
     // give vdp some time to shutdown
-    unsafe {
-        (*vdp_interface.vdp_shutdown)();
-    }
+    vdp_interface.vdp_shutdown();
+    _cpu_thread.join();
     std::thread::sleep(std::time::Duration::from_millis(200));
 
     return exit_status.load(std::sync::atomic::Ordering::Relaxed);
