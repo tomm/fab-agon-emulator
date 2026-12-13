@@ -1,5 +1,5 @@
 use crate::parse_args::parse_args;
-use crate::vdp_interface::VdpTrait;
+use crate::vdp_interface::VdpInterface;
 use agon_ez80_emulator::debugger::{DebugCmd, DebugResp, DebuggerConnection, PauseReason, Trigger};
 use agon_ez80_emulator::{gpio, AgonMachine, AgonMachineConfig, GpioVgaFrame, RamInit, SerialLink};
 use sdl3;
@@ -73,9 +73,8 @@ pub fn main_loop() -> i32 {
         }
     };
     let (vdp_interface, ez80_uart0) = vdp_interface::HostVdpInterface::start();
-    // XXX args.verbose unused
-
-    //vdp_interface.set_debug_logging(args.verbose);
+    vdp_interface.set_startup_screen_mode(args.scr_mode.unwrap_or(0));
+    vdp_interface.set_debug_logging(args.verbose);
 
     if let Some(path) = &args.printer_file {
         let c_path = match std::ffi::CString::new(path.as_str()) {
@@ -430,6 +429,7 @@ pub fn main_loop() -> i32 {
             for event in event_pump.poll_iter() {
                 match event {
                     Event::Quit { .. } => break 'running,
+                    /* XXX osk not really useful. probably rip it out
                     Event::TextInput { ref text, .. } if args.osk => {
                         for b in text.chars() {
                             let vk = ascii2vk::ascii2vk(b);
@@ -438,7 +438,7 @@ pub fn main_loop() -> i32 {
                                 vdp_interface.send_vkey_event(vk, false);
                             }
                         }
-                    }
+                    }*/
                     Event::KeyDown {
                         keycode,
                         scancode,

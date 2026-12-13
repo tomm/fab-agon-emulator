@@ -16,22 +16,6 @@ impl SerialLink for DummySerialLink {
     }
 }
 
-pub struct Ez80ToVdpSerialLink {
-    pub uart0: Box<dyn crate::vdp_interface::VdpUart0Link>,
-}
-
-impl SerialLink for Ez80ToVdpSerialLink {
-    fn send(&mut self, byte: u8) {
-        self.uart0.z80_send_to_vdp(byte);
-    }
-    fn recv(&mut self) -> Option<u8> {
-        self.uart0.z80_recv_from_vdp()
-    }
-    fn read_clear_to_send(&mut self) -> bool {
-        self.uart0.z80_uart0_is_cts()
-    }
-}
-
 pub struct Ez80ToHostSerialLink {
     port: Box<dyn serialport::SerialPort>,
 }

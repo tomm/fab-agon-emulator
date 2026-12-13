@@ -1,22 +1,14 @@
 use agon_ez80_emulator::SerialLink;
-use host_hal::Frame;
-use host_hal::{
-    HostAudio, HostHAL, HostHALConnector, KeyEvent, KeyboardState, MouseCommand, MouseReport,
-};
-use rusty_vdp::{boot_banner, debug_log, RustyVdp, VERSION};
 use std::sync::mpsc::{Receiver, Sender};
+use vdp::host_hal::{
+    Frame, HostAudio, HostHAL, HostHALConnector, KeyEvent, KeyboardState, MouseCommand, MouseReport,
+};
+use vdp::rusty_vdp::RustyVdp;
 
-pub trait VdpUart0Link {
-    fn z80_uart0_is_cts(&self) -> bool;
-    fn z80_send_to_vdp(&self, b: u8);
-    fn z80_recv_from_vdp(&self) -> Option<u8>;
-}
-
-pub trait VdpTrait {
+pub trait VdpInterface {
     fn signal_vblank(&self);
     fn get_video_frame(&self) -> Frame;
     fn set_startup_screen_mode(&self, mode: u32);
-    fn send_vkey_event(&self, vkey: u32, is_down: bool);
     fn send_ps2_event(&self, ps2scancode: u16, is_down: bool);
     fn send_mouse_event(&self, mouse_packet: &[u8; 4]);
     fn set_debug_logging(&self, state: bool);
@@ -37,7 +29,7 @@ pub struct HostVdpInterface {
     pub dbg_serial_tx: Sender<u8>,
 }
 
-impl VdpTrait for HostVdpInterface {
+impl VdpInterface for HostVdpInterface {
     fn signal_vblank(&self) {
         // XXX remove
     }
@@ -47,11 +39,8 @@ impl VdpTrait for HostVdpInterface {
     fn set_startup_screen_mode(&self, mode: u32) {
         // XXX todo
     }
-    fn send_vkey_event(&self, vkey: u32, is_down: bool) {
-        // XXX todo
-    }
     fn send_ps2_event(&self, ps2scancode: u16, is_down: bool) {
-        self.key_tx.send(host_hal::KeyEvent {
+        self.key_tx.send(KeyEvent {
             scancode: ps2scancode,
             down: is_down,
         });
@@ -83,7 +72,7 @@ impl VdpTrait for HostVdpInterface {
 
 impl HostVdpInterface {
     pub fn start() -> (Self, Box<dyn SerialLink + Send>) {
-        let (hal, mut connector) = HostHAL::with_connector();
+        let (hal, connector) = HostHAL::with_connector();
         let HostHALConnector {
             vdp_serial_tx,
             vdp_serial_rx,
