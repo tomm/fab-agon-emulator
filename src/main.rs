@@ -732,7 +732,6 @@ pub fn main_loop() -> i32 {
 
     // give vdp some time to shutdown
     vdp_interface.vdp_shutdown();
-    _cpu_thread.join();
     std::thread::sleep(std::time::Duration::from_millis(200));
 
     return exit_status.load(std::sync::atomic::Ordering::Relaxed);
