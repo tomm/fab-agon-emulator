@@ -72,12 +72,10 @@ pub fn main_loop() -> i32 {
             std::process::exit(-1);
         }
     };
-    let vdp_interface = vdp_interface::init(
-        firmware_paths(args.firmware, args.vdp_dll, false),
-        args.verbose,
-    );
+    let (vdp_interface, ez80_uart0) = vdp_interface::HostVdpInterface::start();
+    // XXX args.verbose unused
 
-    vdp_interface.set_debug_logging(args.verbose);
+    //vdp_interface.set_debug_logging(args.verbose);
 
     if let Some(path) = &args.printer_file {
         let c_path = match std::ffi::CString::new(path.as_str()) {
@@ -173,7 +171,6 @@ pub fn main_loop() -> i32 {
         let _emulator_shutdown = emulator_shutdown.clone();
         let soft_reset_ez80 = soft_reset.clone();
         let gpios_ = gpios.clone();
-        let uart0 = vdp_interface.get_uart0_link();
 
         thread::Builder::new()
             .name("ez80".to_string())
@@ -202,16 +199,16 @@ pub fn main_loop() -> i32 {
                     println!("Non-standard RAM size: {}KiB", args.ram_size);
                 }
 
-                let uart1_serial: Option<Box<dyn SerialLink>> =
+                let uart1_serial: Option<Box<dyn SerialLink + Send>> =
                     args.uart1_device.as_ref().and_then(|device| {
                         let baud = args.uart1_baud.unwrap_or(9600);
                         println!("Using uart1 device {:?}, baud rate {:?}", device, baud);
                         match ez80_serial_links::Ez80ToHostSerialLink::try_open(&device, baud) {
-                            Some(link) => Some(Box::new(link) as Box<dyn SerialLink>),
+                            Some(link) => Some(Box::new(link) as Box<dyn SerialLink + Send>),
                             None => None,
                         }
                     });
-                let uart1_dummy: Box<dyn SerialLink> =
+                let uart1_dummy: Box<dyn SerialLink + Send> =
                     Box::new(ez80_serial_links::DummySerialLink {
                         name: "uart1".to_string(),
                     });
@@ -223,7 +220,7 @@ pub fn main_loop() -> i32 {
                     } else {
                         RamInit::Random
                     },
-                    uart0_link: Box::new(ez80_serial_links::Ez80ToVdpSerialLink { uart0: uart0 }),
+                    uart0_link: ez80_uart0,
                     uart1_link: uart1_serial.unwrap_or(uart1_dummy),
                     gpios: gpios_,
                     soft_reset: soft_reset_ez80,
@@ -312,9 +309,6 @@ pub fn main_loop() -> i32 {
         eprintln!("Error opening audio stream: {}", e);
     })
     .ok();
-
-    // VDP thread
-    let _vdp_thread = vdp_interface.vdp_start(args.scr_mode);
 
     let mut screen_scale = args.screen_scale;
     let mut is_fullscreen = args.fullscreen;

@@ -534,8 +534,8 @@ impl Machine for AgonMachine {
 }
 
 pub struct AgonMachineConfig {
-    pub uart0_link: Box<dyn uart::SerialLink>,
-    pub uart1_link: Box<dyn uart::SerialLink>,
+    pub uart0_link: Box<dyn uart::SerialLink + Send>,
+    pub uart1_link: Box<dyn uart::SerialLink + Send>,
     pub soft_reset: Arc<std::sync::atomic::AtomicBool>,
     pub emulator_shutdown: Arc<std::sync::atomic::AtomicBool>,
     pub exit_status: Arc<std::sync::atomic::AtomicI32>,

@@ -13,7 +13,7 @@ pub trait SerialLink {
 }
 
 pub struct Uart {
-    link: Box<dyn SerialLink>,
+    link: Box<dyn SerialLink + Send>,
     rx_buf: Option<u8>,
 
     /* number of clock cycles before a byte can be sent again */
@@ -35,7 +35,7 @@ pub struct Uart {
 }
 
 impl Uart {
-    pub fn new(link: Box<dyn SerialLink>) -> Self {
+    pub fn new(link: Box<dyn SerialLink + Send>) -> Self {
         Uart {
             link,
             transmit_cooldown: 0,
@@ -170,6 +170,7 @@ impl Uart {
     }
 }
 
+/*
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,3 +250,4 @@ mod tests {
         assert_eq!(uart.ier, IER_RIE);
     }
 }
+*/

@@ -191,6 +191,7 @@ dependencies = [
  "libloading",
  "pico-args",
  "raw_tty",
+ "rusty-vdp",
  "sdl3",
  "sdl3-sys",
  "serialport",
