@@ -820,11 +820,11 @@ fn open_joystick_devices(
  * @return.1 and another an integer scaling of this, to provide a clean upscale for subsequent
  *           bilinear-filtered rendering to the SDL screen.
  */
-fn make_agon_screen_textures(
-    texture_creator: &sdl3::render::TextureCreator<sdl3::video::WindowContext>,
+fn make_agon_screen_textures<'a>(
+    texture_creator: &'a sdl3::render::TextureCreator<sdl3::video::WindowContext>,
     native_size: (u32, u32),
     agon_size: (u32, u32),
-) -> (sdl3::render::Texture, sdl3::render::Texture) {
+) -> (sdl3::render::Texture<'a>, sdl3::render::Texture<'a>) {
     let texture = texture_creator
         .create_texture_streaming(
             unsafe {

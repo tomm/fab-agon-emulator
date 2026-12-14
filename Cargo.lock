@@ -128,6 +128,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06ea2b9bc92be3c2baa9334a323ebca2d6f074ff852cd1d7b11064035cd3868f"
 
 [[package]]
+name = "crossbeam-channel"
+version = "0.5.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1"
+dependencies = [
+ "crossbeam-utils",
+]
+
+[[package]]
+name = "crossbeam-utils"
+version = "0.8.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
+
+[[package]]
 name = "ctrlc"
 version = "3.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -186,6 +201,7 @@ version = "2.0.0-alpha1"
 dependencies = [
  "agon-ez80-emulator",
  "agon-light-emulator-debugger",
+ "crossbeam-channel",
  "home",
  "libloading",
  "pico-args",
@@ -243,6 +259,7 @@ dependencies = [
 name = "host-hal"
 version = "2.16.0-rev2"
 dependencies = [
+ "crossbeam-channel",
  "rusty-vdp",
 ]
 

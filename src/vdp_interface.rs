@@ -1,9 +1,12 @@
 use agon_ez80_emulator::SerialLink;
-use std::sync::mpsc::{Receiver, Sender};
+use crossbeam_channel::{Receiver, Sender};
 use vdp::host_hal::{
     Frame, HostAudio, HostHAL, HostHALConnector, KeyEvent, KeyboardState, MouseCommand, MouseReport,
 };
 use vdp::rusty_vdp::RustyVdp;
+
+// How many items in VDP uart0 buffer before it sets !CTS
+const VDP_UART0_CTS_MAX: usize = 64;
 
 pub trait VdpInterface {
     fn signal_vblank(&self);
@@ -43,7 +46,7 @@ impl VdpInterface for HostVdpInterface {
         self.key_tx.send(KeyEvent {
             scancode: ps2scancode,
             down: is_down,
-        });
+        }).unwrap();
     }
     fn send_mouse_event(&self, mouse_packet: &[u8; 4]) {
         // TODO
@@ -97,14 +100,16 @@ impl HostVdpInterface {
 
         impl SerialLink for HostHALSerialLink {
             fn send(&mut self, byte: u8) {
-                self.sender.send(byte).unwrap();
+                // Drops bytes if ez80 continues to send when VDP buffer is full
+                if self.sender.len() < VDP_UART0_CTS_MAX*2 {
+                    self.sender.send(byte).unwrap();
+                }
             }
             fn recv(&mut self) -> Option<u8> {
                 self.receiver.try_recv().ok()
             }
             fn read_clear_to_send(&mut self) -> bool {
-                // XXX TODO
-                true
+                return self.sender.len() < VDP_UART0_CTS_MAX
             }
         }
 
