@@ -16,6 +16,7 @@ pub struct HostVdp {
     pub mouse_rx: Receiver<MouseCommand>,
     pub audio: HostAudio,
     pub dbg_serial_tx: Sender<u8>,
+    pub dbg_serial_rx: Receiver<u8>,
 }
 
 impl VdpInterface for HostVdp {
@@ -53,9 +54,7 @@ impl VdpInterface for HostVdp {
         });
     }
     fn get_dbg_serial_byte(&self) -> Option<u8> {
-        // XXX TODO
-        //self.dbg_serial_rx.
-        None
+        self.dbg_serial_rx.try_recv().ok()
     }
     fn get_audio_samples(&self, len: usize) -> Vec<u8> {
         self.audio.read(len)
@@ -75,6 +74,7 @@ impl HostVdp {
             mouse_rx,
             audio,
             dbg_serial_tx,
+            dbg_serial_rx,
             ..
         } = connector;
         let mut vdp = RustyVdp::with_hal(hal);
@@ -111,6 +111,7 @@ impl HostVdp {
                 mouse_rx,
                 audio,
                 dbg_serial_tx,
+                dbg_serial_rx,
             }),
             Box::new(HostHALSerialLink {
                 sender: vdp_serial_tx,

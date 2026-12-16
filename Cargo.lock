@@ -539,7 +539,7 @@ dependencies = [
 [[package]]
 name = "host-hal"
 version = "2.16.0-rev2"
-source = "git+https://github.com/tomm/rusty-vdp.git#ffe1b617318413f493ec8c04b956a96561e0ceaf"
+source = "git+https://github.com/tomm/rusty-vdp.git#cce96e5c5062b470bd1019026f734f8b57c73beb"
 dependencies = [
  "crossbeam-channel",
  "rusty-vdp",
@@ -951,7 +951,7 @@ dependencies = [
 [[package]]
 name = "rusty-vdp"
 version = "2.16.0-rev2"
-source = "git+https://github.com/tomm/rusty-vdp.git#ffe1b617318413f493ec8c04b956a96561e0ceaf"
+source = "git+https://github.com/tomm/rusty-vdp.git#cce96e5c5062b470bd1019026f734f8b57c73beb"
 
 [[package]]
 name = "rustyline"
@@ -1191,7 +1191,7 @@ checksum = "711b9620af191e0cdc7468a8d14e709c3dcdb115b36f838e601583af800a370a"
 [[package]]
 name = "vdp"
 version = "2.16.0-rev2"
-source = "git+https://github.com/tomm/rusty-vdp.git#ffe1b617318413f493ec8c04b956a96561e0ceaf"
+source = "git+https://github.com/tomm/rusty-vdp.git#cce96e5c5062b470bd1019026f734f8b57c73beb"
 dependencies = [
  "host-hal",
  "rusty-vdp",

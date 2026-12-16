@@ -28,7 +28,7 @@ agon-ez80-emulator = { workspace = true }
 agon-light-emulator-debugger = { workspace = true }
 home = "0.5.9"
 serialport = "4.3.0"
-vdp = { git = "https://github.com/tomm/rusty-vdp.git", commit="ffe1b617318413f493ec8c04b956a96561e0ceaf" }
+vdp = { git = "https://github.com/tomm/rusty-vdp.git", commit="cce96e5c5062b470bd1019026f734f8b57c73beb" }
 #vdp = { path = "../rusty-vdp" }
 crossbeam-channel = "0.5.17"
 reflexe = { path = "/home/tom/mycode/agon/reflexe" }
