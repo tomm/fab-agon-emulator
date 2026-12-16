@@ -11,12 +11,12 @@ OPTIONS:
   -f, --fullscreen      Start in fullscreen mode
   --firmware console8   Use console8 (MOS 2.x) firmware (default is platform)
   --firmware electron   Use ElectronOS firmware (default is platform)
+  --firmware rainbow    Use Rainbow MOS firmware
   --firmware fb         Use eZ80 Framebuffer firmware (default is platform)
   --firmware quark      Use quark 1.04 firmware (default is platform)
   -h, --help            Prints help information
   --mode <n>            Start in a specific screen mode
   --mouse-accel <n>     Accelerate mouse by <n>x
-  --osk                 Enable on-screen-keyboard input (requires OS osk)
   --printer-file <path> Append VDU 2 \"printer\" output to this file
   --ralt-hostkey        Use right-alt (AltGr) as the emulator host key
   --scale 4:3           (default) Scale Agon screen to 4:3 aspect ratio
@@ -35,7 +35,7 @@ ADVANCED:
   --renderer sw         Use software renderer
   --uart1-baud <rate>   Open --uart1-device with the given baud rate
   --uart1-device <dev>  Link ez80 uart1 to this host serial device
-  --vdp PATH            Use a different VDP dll/so firmware
+  --vdp <firmware.bin>  Run a real VDP firmware in full esp32 emulation 
   --verbose             Verbose mode (includes VDP debug logs)
   -z, --zero            Initialize ram with zeroes instead of random values
 ";
@@ -74,11 +74,10 @@ pub struct AppArgs {
     pub fullscreen: bool,
     pub verbose: bool,
     pub zero: bool,
-    pub osk: bool,
     pub scr_mode: Option<u32>,
     pub mouse_accel: f32,
     pub mos_bin: Option<std::path::PathBuf>,
-    pub vdp_dll: Option<std::path::PathBuf>,
+    pub vdp_firmware_bin: Option<std::path::PathBuf>,
     pub firmware: FirmwareVer,
     pub screen_scale: ScreenScale,
     pub renderer: Renderer,
@@ -138,7 +137,6 @@ pub fn parse_args() -> Result<AppArgs, pico_args::Error> {
         verbose: pargs.contains("--verbose"),
         zero: pargs.contains(["-z", "--zero"]),
         precise_interrupts: pargs.contains("--precise-interrupts"),
-        osk: pargs.contains("--osk"),
         swap_caps_and_ctrl: pargs.contains("--swap-caps-and-ctrl"),
         scr_mode: pargs.opt_value_from_str("--mode")?,
         mouse_accel: pargs
@@ -165,7 +163,7 @@ pub fn parse_args() -> Result<AppArgs, pico_args::Error> {
             }
         },
         mos_bin: pargs.opt_value_from_str("--mos")?,
-        vdp_dll: pargs.opt_value_from_str("--vdp")?,
+        vdp_firmware_bin: pargs.opt_value_from_str("--vdp")?,
         uart1_device: pargs.opt_value_from_str("--uart1-device")?,
         uart1_baud: pargs.opt_value_from_str("--uart1-baud")?,
         printer_file: pargs.opt_value_from_str("--printer-file")?,
@@ -186,6 +184,7 @@ pub fn parse_args() -> Result<AppArgs, pico_args::Error> {
                 "quark" => FirmwareVer::quark,
                 "platform" => FirmwareVer::platform,
                 "console8" => FirmwareVer::console8,
+                "rainbow" => FirmwareVer::rainbow,
                 "electron" => FirmwareVer::electron,
                 "fb" => FirmwareVer::fb,
                 _ => {

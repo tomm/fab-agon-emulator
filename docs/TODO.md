@@ -3,15 +3,17 @@
 - [x] make debugger commands case-insensitive
 - [x] allow multiple debugger commands on one line (separated by : maybe)
 
-## v1.3+
-- [ ] Read ini file. there are so many options now...
+## Pie in the sky
 - [ ] symbol support in debugger?
 - [ ] gdbserver support?
 
-## v1.1
-- [ ] Test joysticks
-- [ ] --renderer does nothing now...
-- [ ] interrupt handling optimisation
+## v2.0
+- [ ] --renderer does nothing...
+- [ ] printer_file feature needs dbg_serial_rx on host-vdp
+- [ ] reflexe vdp sprews uart0 traffic to stdout...
+- [ ] reflexe uart0 cts
+- [ ] startup screen mode (host-vdp could support)
+- [ ] mouse seems too fast on host-vdp
 
 ## EZ80 flaws and omissions
 - [ ] Mixed mode push ((ismixed<<1) | isadl) to stack. I haven't implemented the ismixed part

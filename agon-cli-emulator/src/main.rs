@@ -243,6 +243,7 @@ fn main() {
     let (tx_gpio_vga_frame, rx_gpio_vga_frame) = mpsc::channel::<GpioVgaFrame>();
     let soft_reset = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let emulator_shutdown = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let got_gpio_vga_sync = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let exit_status = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
     let gpios = std::sync::Arc::new(gpio::GpioSet::new());
     let ez80_paused = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -318,6 +319,11 @@ fn main() {
                     18_432_000
                 },
                 mos_bin: args.mos_bin.unwrap_or(default_firmware),
+                // 60Hz
+                video_frame_duration_in_clockcycles: std::sync::Arc::new(
+                    std::sync::atomic::AtomicI32::new((16667.0 * 18.432) as i32),
+                ),
+                got_gpio_vga_sync,
             });
 
             if let Some(f) = args.sdcard_img {

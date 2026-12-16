@@ -30,6 +30,8 @@ pub struct AgonMachine {
     soft_reset: Arc<std::sync::atomic::AtomicBool>,
     emulator_shutdown: Arc<std::sync::atomic::AtomicBool>,
     exit_status: Arc<std::sync::atomic::AtomicI32>,
+    got_gpio_vga_sync: Arc<std::sync::atomic::AtomicBool>,
+    video_frame_duration_in_clockcycles: Arc<std::sync::atomic::AtomicI32>,
     clockspeed_hz: u64,
     prt_timers: [prt_timer::PrtTimer; 6],
     watchdog: f92_watchdog::Watchdog,
@@ -48,6 +50,8 @@ pub struct AgonMachine {
     // CPU cycles elapsed before evaluating pending interrupts
     // and applying ticks to hardware (PRTs, uarts)
     interrupt_precision: i32,
+    // Countdown till next vsync signal on GPIO B
+    vsync_countdown: i32,
 
     // memory map config
     onchip_mem_enable: bool,
@@ -540,6 +544,8 @@ pub struct AgonMachineConfig {
     pub emulator_shutdown: Arc<std::sync::atomic::AtomicBool>,
     pub exit_status: Arc<std::sync::atomic::AtomicI32>,
     pub paused: Arc<std::sync::atomic::AtomicBool>,
+    pub got_gpio_vga_sync: Arc<std::sync::atomic::AtomicBool>,
+    pub video_frame_duration_in_clockcycles: Arc<std::sync::atomic::AtomicI32>,
     pub clockspeed_hz: u64,
     pub ram_init: RamInit,
     pub mos_bin: std::path::PathBuf,
@@ -602,6 +608,9 @@ impl AgonMachine {
             cs0_ubr: 0xff,
             flash_waitstates: 4,
             interrupt_precision: config.interrupt_precision,
+            video_frame_duration_in_clockcycles: config.video_frame_duration_in_clockcycles,
+            vsync_countdown: 0,
+            got_gpio_vga_sync: config.got_gpio_vga_sync,
         }
     }
 
@@ -850,6 +859,22 @@ impl AgonMachine {
                 .watchdog_deadline
                 .saturating_sub(i64::from(cycles_elapsed));
             self.cycles_before_peripheral_resume = 0;
+
+            self.vsync_countdown -= cycles_elapsed;
+            if self.vsync_countdown <= 0 {
+                self.vsync_countdown += self
+                    .video_frame_duration_in_clockcycles
+                    .load(std::sync::atomic::Ordering::Relaxed);
+                // XXX note this is wrong, should be asserted for the whole vblank duration.
+                // but we do it here just for an instant since that's sufficient to trigger
+                // the interrupt.
+                self.gpios.b.set_input_pin(1, true);
+                self.gpios.b.set_input_pin(1, false);
+            }
+            self.got_gpio_vga_sync.store(
+                self.gpio_vga.img.is_some(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
         }
         cycles_elapsed
     }

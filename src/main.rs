@@ -1,22 +1,24 @@
+mod ascii2vk;
+mod audio;
+mod ez80_serial_links;
+mod host_vdp;
+mod joypad;
+mod parse_args;
+mod reflexe_vdp;
+mod sdl2ps2;
+mod vdp_interface;
+
 use crate::parse_args::parse_args;
 use crate::vdp_interface::VdpInterface;
 use agon_ez80_emulator::debugger::{DebugCmd, DebugResp, DebuggerConnection, PauseReason, Trigger};
 use agon_ez80_emulator::{gpio, AgonMachine, AgonMachineConfig, GpioVgaFrame, RamInit, SerialLink};
 use sdl3;
-use sdl3::audio::AudioStreamOwner;
 use sdl3::event::Event;
 use sdl3_sys::everything::{SDL_ScaleMode, SDL_SetTextureScaleMode};
 use std::sync::mpsc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
-mod ascii2vk;
-mod audio;
-mod ez80_serial_links;
-mod joypad;
-mod parse_args;
-mod sdl2ps2;
-mod vdp_interface;
 
 const PREFIX: Option<&'static str> = option_env!("PREFIX");
 
@@ -72,23 +74,26 @@ pub fn main_loop() -> i32 {
             std::process::exit(-1);
         }
     };
-    let (vdp_interface, ez80_uart0) = vdp_interface::HostVdpInterface::start();
-    vdp_interface.set_startup_screen_mode(args.scr_mode.unwrap_or(0));
-    vdp_interface.set_debug_logging(args.verbose);
-
-    if let Some(path) = &args.printer_file {
-        let c_path = match std::ffi::CString::new(path.as_str()) {
-            Ok(p) => p,
-            Err(_) => {
-                eprintln!("Invalid --printer-file path: {}", path);
-                std::process::exit(-1);
-            }
+    //let (vdp_interface, ez80_uart0) = host_vdp::HostVdp::start();
+    let (vdp_interface, ez80_uart0): (Box<dyn VdpInterface>, Box<dyn SerialLink + Send>) =
+        if let Some(vdp_path) = args.vdp_firmware_bin {
+            reflexe_vdp::ReflexeVdp::start(&vdp_path)
+        } else {
+            host_vdp::HostVdp::start()
         };
-        if !vdp_interface.vdp_set_printer_file(path) {
-            eprintln!("Could not open --printer-file for writing: {}", path);
-            std::process::exit(-1);
-        }
-    }
+    vdp_interface.set_startup_screen_mode(args.scr_mode.unwrap_or(0));
+
+    let mut dbg_serial_file: Box<dyn std::io::Write> = if let Some(path) = &args.printer_file {
+        Box::new(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .open(path)
+                .unwrap(),
+        )
+    } else {
+        Box::new(std::io::stdout())
+    };
 
     let (tx_cmd_debugger, rx_cmd_debugger): (Sender<DebugCmd>, Receiver<DebugCmd>) =
         mpsc::channel();
@@ -103,6 +108,7 @@ pub fn main_loop() -> i32 {
     let ez80_paused = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let emulator_shutdown = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let soft_reset = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let got_gpio_vga_sync = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let exit_status = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
 
     for breakpoint in &args.breakpoints {
@@ -164,10 +170,16 @@ pub fn main_loop() -> i32 {
             }
         });
 
+    // Initially inform EZ80 that vsync is 60Hz. vdp_interface will update this as frames are received
+    let video_frame_duration_in_clockcycles =
+        std::sync::Arc::new(std::sync::atomic::AtomicI32::new((16667.0 * 18.432) as i32));
+
     let _cpu_thread = {
         let _exit_status = exit_status.clone();
         let _ez80_paused = ez80_paused.clone();
         let _emulator_shutdown = emulator_shutdown.clone();
+        let _got_gpio_vga_sync = got_gpio_vga_sync.clone();
+        let _video_frame_duration_in_clockcycles = video_frame_duration_in_clockcycles.clone();
         let soft_reset_ez80 = soft_reset.clone();
         let gpios_ = gpios.clone();
 
@@ -235,6 +247,8 @@ pub fn main_loop() -> i32 {
                     mos_bin: ez80_firmware,
                     interrupt_precision: if args.precise_interrupts { 1 } else { 16 },
                     external_ram_size: args.ram_size * 1024,
+                    video_frame_duration_in_clockcycles: _video_frame_duration_in_clockcycles,
+                    got_gpio_vga_sync: _got_gpio_vga_sync,
                 });
                 machine.set_sdcard_directory(sdcard_dir);
                 machine.set_sdcard_image(sdcard_img_file);
@@ -255,7 +269,6 @@ pub fn main_loop() -> i32 {
     let joystick_subsystem = sdl_context.joystick().unwrap();
     let mut event_pump = sdl_context.event_pump().unwrap();
     let mut joysticks = vec![];
-    let mut got_gpio_vga_sync: u32 = 0;
     let mut video_src = VideoSource::Auto;
 
     println!(
@@ -266,40 +279,46 @@ pub fn main_loop() -> i32 {
     open_joystick_devices(&mut joysticks, &joystick_subsystem);
 
     struct AudioStreamSet {
-        vdp: sdl3::audio::AudioStreamWithCallback<audio::VdpAudioStream>,
+        _device: sdl3::audio::AudioDevice,
+        vdp: sdl3::audio::AudioStreamOwner,
         gpio: sdl3::audio::AudioStreamOwner,
     }
 
     let audio_streams = (|| -> Result<AudioStreamSet, sdl3::Error> {
         let audio_subsystem = sdl_context.audio()?;
-        let device = audio_subsystem.open_playback_device(&sdl3::audio::AudioSpec {
+        let device_spec = sdl3::audio::AudioSpec {
             format: Some(sdl3::audio::AudioFormat::U8),
             freq: Some(48000),
             channels: Some(1),
-        })?;
+        };
+        let device = audio_subsystem.open_playback_device(&device_spec)?;
 
-        let vdp_audiostream = audio_subsystem.open_playback_stream_with_callback(
-            &device,
+        let vdp_audiostream = audio_subsystem.new_playback_stream(
             &sdl3::audio::AudioSpec {
                 format: Some(sdl3::audio::AudioFormat::U8),
                 freq: Some(16384), // real VDP uses 16384Hz
                 channels: Some(1),
             },
-            audio::VdpAudioStream {
-                buffer: vec![],
-                getAudioSamples: None, //vdp_interface.getAudioSamples,
-            },
+            Some(&device_spec),
         )?;
 
-        vdp_audiostream.resume()?;
+        let gpio_audiostream = audio_subsystem.new_playback_stream(
+            &sdl3::audio::AudioSpec {
+                format: Some(sdl3::audio::AudioFormat::U8),
+                freq: Some(48000),
+                channels: Some(1),
+            },
+            Some(&device_spec),
+        )?;
 
-        let gpio_audiostream = device.open_device_stream(Some(&sdl3::audio::AudioSpec {
-            format: Some(sdl3::audio::AudioFormat::U8),
-            freq: Some(48000),
-            channels: Some(1),
-        }))?;
+        device.bind_stream(&vdp_audiostream)?;
+        device.bind_stream(&gpio_audiostream)?;
+
+        vdp_audiostream.resume()?;
+        device.resume();
 
         Ok(AudioStreamSet {
+            _device: device,
             vdp: vdp_audiostream,
             gpio: gpio_audiostream,
         })
@@ -316,8 +335,6 @@ pub fn main_loop() -> i32 {
     unsafe {
         vgabuf.set_len(1024 * 768 * 3);
     }
-    let mut gpio_frame: Option<GpioVgaFrame> = None;
-    let mut frame_rate_hz: f32 = 60.0;
     let mut mode_w: u32 = 640;
     let mut mode_h: u32 = 480;
     let mut mouse_btn_state: u8 = 0;
@@ -360,9 +377,10 @@ pub fn main_loop() -> i32 {
             window.display_scale()
         );*/
 
+        /*
         if args.osk {
             video_subsystem.text_input().start(&window);
-        }
+        }*/
 
         sdl_context
             .mouse()
@@ -392,38 +410,16 @@ pub fn main_loop() -> i32 {
         // clear the screen, so user isn't staring at garbage while things init
         canvas.present();
 
-        let mut last_frame_time = std::time::Instant::now();
-
         'inner: loop {
-            let frame_duration = std::time::Duration::from_micros(1_000_000 / frame_rate_hz as u64);
-            let elapsed_since_last_frame = last_frame_time.elapsed();
-            if elapsed_since_last_frame < frame_duration {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-                continue;
-            } else if elapsed_since_last_frame > std::time::Duration::from_millis(100) {
-                // don't let lots of frames queue up, due to system lag or whatever
-                last_frame_time = std::time::Instant::now();
-            }
-
-            // Present a frame
-            last_frame_time = last_frame_time
-                .checked_add(frame_duration)
-                .unwrap_or(std::time::Instant::now());
-
-            // signal vsync to ez80 via GPIO (pin 1 (from 0) of GPIO port B)
-            {
-                // XXX note this is wrong, should be asserted for the whole vblank duration.
-                // but we do it here just for an instant since that's sufficient to trigger
-                // the interrupt.
-                gpios.b.set_input_pin(1, true);
-                gpios.b.set_input_pin(1, false);
-            }
-            // signal vblank to VDP
-            vdp_interface.signal_vblank();
-
             // shutdown if requested (atomic could be set from the debugger)
             if emulator_shutdown.load(std::sync::atomic::Ordering::Relaxed) {
                 break 'running;
+            }
+
+            // drain VDP DBGSerial if there's any shit in there
+            while let Some(byte) = vdp_interface.get_dbg_serial_byte() {
+                let buf = [byte];
+                let _ = dbg_serial_file.write(&buf);
             }
 
             for event in event_pump.poll_iter() {
@@ -471,10 +467,6 @@ pub fn main_loop() -> i32 {
                                     is_fullscreen = !is_fullscreen;
                                     break 'inner;
                                 }
-                                Some(sdl3::keyboard::Keycode::M) => {
-                                    vdp_interface.dump_vdp_mem_stats();
-                                    true
-                                }
                                 Some(sdl3::keyboard::Keycode::Q) => {
                                     break 'running;
                                 }
@@ -505,9 +497,7 @@ pub fn main_loop() -> i32 {
                             let ps2scancode =
                                 sdl2ps2::sdl2ps2(scancode.unwrap(), args.swap_caps_and_ctrl);
                             if ps2scancode > 0 {
-                                if sdl2ps2::is_not_ascii(scancode.unwrap()) || !args.osk {
-                                    vdp_interface.send_ps2_event(ps2scancode, true);
-                                }
+                                vdp_interface.send_ps2_event(ps2scancode, true);
                             }
                         }
                     }
@@ -525,8 +515,7 @@ pub fn main_loop() -> i32 {
                             sdl3::mouse::MouseButton::Middle => !4,
                             _ => !0,
                         };
-                        let packet: [u8; 4] = [8 | mouse_btn_state, 0, 0, 0];
-                        vdp_interface.send_mouse_event(&packet);
+                        vdp_interface.send_mouse_event(0, 0, 0, mouse_btn_state);
                     }
                     Event::MouseButtonDown { mouse_btn, .. } => {
                         mouse_btn_state |= match mouse_btn {
@@ -535,31 +524,22 @@ pub fn main_loop() -> i32 {
                             sdl3::mouse::MouseButton::Middle => 4,
                             _ => 0,
                         };
-                        let packet: [u8; 4] = [8 | mouse_btn_state, 0, 0, 0];
-                        vdp_interface.send_mouse_event(&packet);
+                        vdp_interface.send_mouse_event(0, 0, 0, mouse_btn_state);
                     }
                     Event::MouseWheel { y, .. } => {
-                        let mut packet: [u8; 4] = [8 | mouse_btn_state, 0, 0, 0];
-                        packet[3] = if y > 0.0 {
+                        let z: i8 = if y > 0.0 {
                             1
                         } else if y < 0.0 {
-                            255
+                            -1
                         } else {
                             0
                         };
-                        vdp_interface.send_mouse_event(&packet);
+                        vdp_interface.send_mouse_event(0, 0, z, mouse_btn_state);
                     }
                     Event::MouseMotion { xrel, yrel, .. } => {
-                        let x = (xrel * args.mouse_accel).clamp(-256.0, 255.0) as i32;
-                        let y = (-yrel * args.mouse_accel).clamp(-256.0, 255.0) as i32;
-                        let mut packet: [u8; 4] = [8 | mouse_btn_state, 0, 0, 0];
-                        // packet[1],[2]: int9_t, with sign bits in packet[0] ;-)
-                        packet[1] = x as u8;
-                        packet[2] = y as u8;
-                        packet[0] |= if x < 0 { 0x10 } else { 0 };
-                        packet[0] |= if y < 0 { 0x20 } else { 0 };
-
-                        vdp_interface.send_mouse_event(&packet);
+                        let x = (xrel * args.mouse_accel).clamp(-256.0, 255.0) as i16;
+                        let y = (-yrel * args.mouse_accel).clamp(-256.0, 255.0) as i16;
+                        vdp_interface.send_mouse_event(x, y, 0, mouse_btn_state);
                     }
                     Event::JoyHatMotion {
                         which,
@@ -595,69 +575,66 @@ pub fn main_loop() -> i32 {
                 }
             }
 
+            let mut last_frame_timestamp = std::time::Instant::now();
             {
                 let mut w: u32 = 0;
                 let mut h: u32 = 0;
 
-                // If there is an eZ80 GPIO VGA frame, show that
-                if let Ok(img) = rx_gpio_vga_frame.try_recv() {
-                    fn put_gpio_audiodata(streams: &Option<AudioStreamSet>, img: &GpioVgaFrame) {
-                        // If less than 50ms of audio data enqueued, put more in
-                        if let Some(ref streams) = streams {
-                            if streams.gpio.queued_bytes().unwrap() < 2400 {
-                                let _ = streams.gpio.put_data(img.audio.as_slice());
-                                let _ = streams.gpio.resume();
-                            }
-                        }
-                    }
-                    put_gpio_audiodata(&audio_streams, &img);
-
-                    w = img.width;
-                    h = img.height;
-
-                    for _y in 0..h {
-                        for _x in 0..w {
-                            let __y = _y + img.scanline_img_start;
-                            let pixel = img.picture[img.line_length_cycles as usize * __y as usize
-                                + (_x as u64) as usize];
-                            vgabuf[(w * 3 * _y + 3 * _x + 0) as usize] = (pixel >> 5) * 36;
-                            vgabuf[(w * 3 * _y + 3 * _x + 1) as usize] = ((pixel >> 2) & 7) * 36;
-                            vgabuf[(w * 3 * _y + 3 * _x + 2) as usize] = (pixel & 0x3) * 85;
-                        }
-                    }
-
-                    got_gpio_vga_sync = 4;
-
-                    // drop further queued frames to avoid backlog
-                    while let Ok(_img) = rx_gpio_vga_frame.try_recv() {
-                        put_gpio_audiodata(&audio_streams, &_img);
-                    }
-
-                    gpio_frame = Some(img);
-                }
-
-                // scan out gpio_frame for a couple of frames till we decide we've lost sync
-                if let Some(img) = &gpio_frame {
-                    w = img.width;
-                    h = img.height;
-
-                    if got_gpio_vga_sync > 0 {
-                        got_gpio_vga_sync -= 1;
-                        if got_gpio_vga_sync == 0 {
-                            if let Some(ref streams) = audio_streams {
-                                let _ = streams.gpio.pause();
-                            }
-                        }
-                    }
-                }
-
-                // otherwise show VDP image
-                if video_src == VideoSource::Vdp || got_gpio_vga_sync == 0 {
+                if video_src == VideoSource::Vdp
+                    || !got_gpio_vga_sync.load(std::sync::atomic::Ordering::Relaxed)
+                {
                     let frame = vdp_interface.get_video_frame();
                     w = frame.width as u32;
                     h = frame.height as u32;
-                    frame_rate_hz = (1e6 / frame.frame_period_us) as f32;
                     vgabuf[..frame.rgb888.len()].copy_from_slice(&frame.rgb888);
+                } else {
+                    // If there is an eZ80 GPIO VGA frame, show that
+                    while got_gpio_vga_sync.load(std::sync::atomic::Ordering::Relaxed) {
+                        if let Ok(img) = rx_gpio_vga_frame.try_recv() {
+                            fn put_gpio_audiodata(
+                                streams: &Option<AudioStreamSet>,
+                                img: &GpioVgaFrame,
+                            ) {
+                                // If less than 50ms of audio data enqueued, put more in
+                                if let Some(ref streams) = streams {
+                                    if streams.gpio.queued_bytes().unwrap() < 2400 {
+                                        let _ = streams.gpio.put_data(img.audio.as_slice());
+                                        let _ = streams.gpio.resume();
+                                    }
+                                }
+                            }
+                            put_gpio_audiodata(&audio_streams, &img);
+
+                            w = img.width;
+                            h = img.height;
+
+                            for _y in 0..h {
+                                for _x in 0..w {
+                                    let __y = _y + img.scanline_img_start;
+                                    let pixel = img.picture[img.line_length_cycles as usize
+                                        * __y as usize
+                                        + (_x as u64) as usize];
+                                    vgabuf[(w * 3 * _y + 3 * _x + 0) as usize] = (pixel >> 5) * 36;
+                                    vgabuf[(w * 3 * _y + 3 * _x + 1) as usize] =
+                                        ((pixel >> 2) & 7) * 36;
+                                    vgabuf[(w * 3 * _y + 3 * _x + 2) as usize] = (pixel & 0x3) * 85;
+                                }
+                            }
+
+                            break;
+                        } else {
+                            std::thread::sleep(std::time::Duration::from_millis(1));
+                        }
+                    }
+                }
+
+                if args.verbose {
+                    let now = std::time::Instant::now();
+                    println!(
+                        "Frame rate {} Hz",
+                        1.0 / (now - last_frame_timestamp).as_secs_f32()
+                    );
+                    last_frame_timestamp = now;
                 }
 
                 if w != mode_w || h != mode_h {
@@ -695,6 +672,15 @@ pub fn main_loop() -> i32 {
                 }
             }
 
+            /* Push vdp audio data */
+            if let Some(ref streams) = &audio_streams {
+                //println!("Audio buffer contains {} bytes audio", streams.vdp.queued_bytes().unwrap());
+                if streams.vdp.queued_bytes().unwrap() < 800 {
+                    let samples = vdp_interface.get_audio_samples(800);
+                    streams.vdp.put_data(samples.as_slice()).unwrap();
+                }
+            }
+
             /* Keep rendered output to 4:3 aspect ratio */
             let dst = Some(calc_4_3_output_rect(
                 canvas.output_size().unwrap(),
@@ -716,7 +702,7 @@ pub fn main_loop() -> i32 {
                 canvas.copy(&agon_texture, None, dst).unwrap();
             } else {
                 // first perform integer upscale of the agon_texture to upscale_texture
-                canvas.with_texture_canvas(&mut upscale_texture, |c| {
+                let _ = canvas.with_texture_canvas(&mut upscale_texture, |c| {
                     c.copy(&agon_texture, None, None).unwrap();
                 });
                 // then draw upscaled texture to screen (with bilinear/anisotropic filtering)
@@ -730,8 +716,6 @@ pub fn main_loop() -> i32 {
     // signal the shutdown to any other listeners
     emulator_shutdown.store(true, std::sync::atomic::Ordering::Relaxed);
 
-    // give vdp some time to shutdown
-    vdp_interface.vdp_shutdown();
     std::thread::sleep(std::time::Duration::from_millis(200));
 
     return exit_status.load(std::sync::atomic::Ordering::Relaxed);
