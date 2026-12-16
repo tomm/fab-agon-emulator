@@ -12,6 +12,7 @@
 - [ ] printer_file feature needs dbg_serial_rx on host-vdp
 - [ ] reflexe vdp sprews uart0 traffic to stdout...
 - [ ] reflexe uart0 cts
+- [ ] reflexe: DBGSerial is always empty??
 - [ ] startup screen mode (host-vdp could support)
 - [ ] mouse seems too fast on host-vdp
 

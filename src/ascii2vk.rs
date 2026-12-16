@@ -3,7 +3,7 @@
  *
  * Will return VK_NONE (zero) for ascii outside the range [32..127]
  */
-pub fn ascii2vk(chr: char) -> u32 {
+/*pub fn ascii2vk(chr: char) -> u32 {
     (match chr {
         '\x08' => VirtualKey::VK_BACKSPACE,
         '\r' => VirtualKey::VK_RETURN,
@@ -55,7 +55,7 @@ pub fn ascii2vk(chr: char) -> u32 {
         '\x7f' => VirtualKey::VK_BACKSPACE, // XXX is this right?
         _ => VirtualKey::VK_NONE,
     }) as u32
-}
+}*/
 
 /* From FabGL */
 #[repr(u32)]

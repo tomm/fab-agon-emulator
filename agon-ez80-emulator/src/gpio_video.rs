@@ -5,7 +5,6 @@ pub struct GpioVga {
     pub last_vblank_cycle: u64,
     pub last_hblank_cycle: u64,
     pub num_scanlines: u32,
-    pub cycles_hblank_to_picture: u64,
     pub scanlines_vblank_to_picture: u32,
     pub last_img_write_cycle: u64,
     pub last_audio_sample_cycle: u64,
@@ -43,7 +42,6 @@ impl GpioVga {
             last_img_write_cycle: 0,
             last_audio_sample_cycle: 0,
             num_scanlines: 0,
-            cycles_hblank_to_picture: 0,
             scanlines_vblank_to_picture: 0,
             tx_gpio_vga_frame,
             img: None,
@@ -184,7 +182,7 @@ impl GpioVga {
             // Expect at least 500 cycles since last transition to
             // detect and ignore the short transition when hsync un-asserts
             if total_cycles_elapsed - self.last_hblank_cycle > 500 {
-                let last_hblank = self.last_hblank_cycle;
+                //let last_hblank = self.last_hblank_cycle;
                 self.last_hblank_cycle = total_cycles_elapsed;
                 /*
                 let hblank_duration = total_cycles_elapsed - last_hblank;

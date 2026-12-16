@@ -97,7 +97,6 @@ fn do_cmd(cmd: parser::Cmd, tx: &Sender<DebugCmd>, rx: &Receiver<DebugResp>, sta
         }
         parser::Cmd::UiHelp => print_help(),
         parser::Cmd::UiExit => state.shutdown(),
-        parser::Cmd::End => {}
     }
 }
 

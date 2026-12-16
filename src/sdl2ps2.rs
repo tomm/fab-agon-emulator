@@ -1,5 +1,6 @@
 use sdl3;
 
+/*
 pub fn is_not_ascii(scancode: sdl3::keyboard::Scancode) -> bool {
     match scancode {
         sdl3::keyboard::Scancode::Backspace |
@@ -40,6 +41,7 @@ pub fn is_not_ascii(scancode: sdl3::keyboard::Scancode) -> bool {
         _ => false,
     }
 }
+*/
 
 /**
  * Convert SDL scancodes to PS/2 set 2 scancodes.

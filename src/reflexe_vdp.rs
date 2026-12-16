@@ -21,7 +21,7 @@ impl VdpInterface for ReflexeVdp {
             rgb888: f.rgb888,
         }
     }
-    fn set_startup_screen_mode(&self, mode: u32) {
+    fn set_startup_screen_mode(&self, _mode: u32) {
         // XXX todo
     }
     fn send_ps2_event(&self, ps2scancode: u16, is_down: bool) {

@@ -5,7 +5,6 @@ pub enum Cmd {
     Core(DebugCmd),
     UiHelp,
     UiExit,
-    End,
 }
 
 type Tokens<'a> = std::iter::Peekable<std::vec::IntoIter<&'a str>>;

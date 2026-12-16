@@ -10,7 +10,7 @@ license = "GPL-3.0"
 [package]
 name = "fab-agon-emulator"
 keywords = ["Agon Light", "Agon Console8", "emulator"]
-homepage = "https://github.com/tomm/fab-agon-emulator"
+#homepage = "https://github.com/tomm/fab-agon-emulator"
 repository = "https://github.com/tomm/fab-agon-emulator"
 version.workspace = true
 authors.workspace = true
@@ -26,7 +26,6 @@ sdl3-sys = "*"
 pico-args = "0.5.0"
 agon-ez80-emulator = { workspace = true }
 agon-light-emulator-debugger = { workspace = true }
-libloading = "0.8.0"
 home = "0.5.9"
 serialport = "4.3.0"
 vdp = { git = "https://github.com/tomm/rusty-vdp.git", commit="ffe1b617318413f493ec8c04b956a96561e0ceaf" }
@@ -43,4 +42,3 @@ raw_tty = "0.1.0"
 [workspace.dependencies]
 agon-ez80-emulator = { path = "agon-ez80-emulator" }
 agon-light-emulator-debugger = { path = "agon-light-emulator-debugger" }
-agon-cli-emulator = { path = "agon-cli-emulator" }

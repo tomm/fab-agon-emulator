@@ -7,7 +7,6 @@ name = "agon-cli-emulator"
 version = "2.0.0-alpha1"
 dependencies = [
  "agon-ez80-emulator",
- "agon-light-emulator-debugger",
  "pico-args",
 ]
 
@@ -430,7 +429,6 @@ dependencies = [
  "agon-light-emulator-debugger",
  "crossbeam-channel",
  "home",
- "libloading",
  "pico-args",
  "raw_tty",
  "reflexe",
@@ -616,16 +614,6 @@ name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
-
-[[package]]
-name = "libloading"
-version = "0.8.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c571b676ddfc9a8c12f1f3d3085a7b163966a8fd8098a90640953ce5f6170161"
-dependencies = [
- "cfg-if",
- "windows-sys 0.48.0",
-]
 
 [[package]]
 name = "libm"
