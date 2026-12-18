@@ -538,8 +538,8 @@ dependencies = [
 
 [[package]]
 name = "host-hal"
-version = "2.16.0-rev2"
-source = "git+https://github.com/tomm/rusty-vdp.git#cce96e5c5062b470bd1019026f734f8b57c73beb"
+version = "2.16.0-rev3"
+source = "git+https://github.com/tomm/rusty-vdp.git?tag=v2.16.0-rev3#5fe796b54ed12efa1d04b4b0bd09e4a3030c86fa"
 dependencies = [
  "crossbeam-channel",
  "rusty-vdp",
@@ -855,6 +855,7 @@ dependencies = [
 [[package]]
 name = "reflexe"
 version = "0.1.0"
+source = "git+https://github.com/tomm/reflexe.git?tag=v0.1.0#81540a2f6542d15804c960376d67d7dd3ebdec71"
 dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
@@ -863,6 +864,8 @@ dependencies = [
  "cranelift-native",
  "crossbeam-channel",
  "md-5",
+ "region",
+ "wasmtime-internal-jit-icache-coherence",
 ]
 
 [[package]]
@@ -950,8 +953,8 @@ dependencies = [
 
 [[package]]
 name = "rusty-vdp"
-version = "2.16.0-rev2"
-source = "git+https://github.com/tomm/rusty-vdp.git#cce96e5c5062b470bd1019026f734f8b57c73beb"
+version = "2.16.0-rev3"
+source = "git+https://github.com/tomm/rusty-vdp.git?tag=v2.16.0-rev3#5fe796b54ed12efa1d04b4b0bd09e4a3030c86fa"
 
 [[package]]
 name = "rustyline"
@@ -1190,8 +1193,8 @@ checksum = "711b9620af191e0cdc7468a8d14e709c3dcdb115b36f838e601583af800a370a"
 
 [[package]]
 name = "vdp"
-version = "2.16.0-rev2"
-source = "git+https://github.com/tomm/rusty-vdp.git#cce96e5c5062b470bd1019026f734f8b57c73beb"
+version = "2.16.0-rev3"
+source = "git+https://github.com/tomm/rusty-vdp.git?tag=v2.16.0-rev3#5fe796b54ed12efa1d04b4b0bd09e4a3030c86fa"
 dependencies = [
  "host-hal",
  "rusty-vdp",

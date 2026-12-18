@@ -31,12 +31,10 @@ ADVANCED:
   --ram-size <KiB>      Set a non-standard RAM size (default is 512KiB)
   --mos PATH            Use a different MOS.bin firmware
   --precise-interrupts  Process interrupts and EZ80 hardware every cycle
-  --renderer hw         Use hardware (GL/D3D/Vulkan) renderer (default)
-  --renderer sw         Use software renderer
   --uart1-baud <rate>   Open --uart1-device with the given baud rate
   --uart1-device <dev>  Link ez80 uart1 to this host serial device
   --vdp <firmware.bin>  Run a real VDP firmware in full esp32 emulation 
-  --verbose             Verbose mode (includes VDP debug logs)
+  --verbose             Verbose mode (includes VDP DBGSerial messages)
   -z, --zero            Initialize ram with zeroes instead of random values
 ";
 
@@ -49,12 +47,6 @@ pub enum FirmwareVer {
     rainbow,
     electron,
     fb,
-}
-
-#[derive(Debug)]
-pub enum Renderer {
-    Software,
-    Accelerated,
 }
 
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -80,7 +72,6 @@ pub struct AppArgs {
     pub vdp_firmware_bin: Option<std::path::PathBuf>,
     pub firmware: FirmwareVer,
     pub screen_scale: ScreenScale,
-    pub renderer: Renderer,
     pub border: u32,
     pub uart1_device: Option<String>,
     pub uart1_baud: Option<u32>,
@@ -106,7 +97,6 @@ pub fn parse_args() -> Result<AppArgs, pico_args::Error> {
     }
 
     let firmware_ver: Option<String> = pargs.opt_value_from_str("--firmware")?;
-    let renderer: Option<String> = pargs.opt_value_from_str("--renderer")?;
     let scale: Option<String> = pargs.opt_value_from_str("--scale")?;
     let border: String = pargs
         .opt_value_from_str("--border")?
@@ -167,18 +157,6 @@ pub fn parse_args() -> Result<AppArgs, pico_args::Error> {
         uart1_device: pargs.opt_value_from_str("--uart1-device")?,
         uart1_baud: pargs.opt_value_from_str("--uart1-baud")?,
         printer_file: pargs.opt_value_from_str("--printer-file")?,
-        renderer: if let Some(r) = renderer {
-            match r.as_str() {
-                "hw" => Renderer::Accelerated,
-                "sw" => Renderer::Software,
-                _ => {
-                    println!("Unknown --renderer value: {}. Valid values are: hw, sw", r);
-                    std::process::exit(0);
-                }
-            }
-        } else {
-            Renderer::Accelerated
-        },
         firmware: if let Some(ver) = firmware_ver {
             match ver.as_str() {
                 "quark" => FirmwareVer::quark,

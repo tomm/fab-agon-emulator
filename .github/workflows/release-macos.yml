@@ -30,7 +30,6 @@ jobs:
           export CMAKE_POLICY_VERSION_MINIMUM=3.5
 
           make clean
-          make vdp
           FORCE=1 cargo build -r --target=aarch64-apple-darwin
           cp ./target/aarch64-apple-darwin/release/fab-agon-emulator ./fab-agon-emulator
           cargo build -r --target=aarch64-apple-darwin --manifest-path=./agon-cli-emulator/Cargo.toml

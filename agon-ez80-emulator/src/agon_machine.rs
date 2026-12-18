@@ -28,6 +28,7 @@ pub struct AgonMachine {
     mos_map: mos::MosMap,
     paused: Arc<std::sync::atomic::AtomicBool>,
     soft_reset: Arc<std::sync::atomic::AtomicBool>,
+    hard_reset: Arc<std::sync::atomic::AtomicBool>,
     emulator_shutdown: Arc<std::sync::atomic::AtomicBool>,
     exit_status: Arc<std::sync::atomic::AtomicI32>,
     got_gpio_vga_sync: Arc<std::sync::atomic::AtomicBool>,
@@ -541,6 +542,7 @@ pub struct AgonMachineConfig {
     pub uart0_link: Box<dyn uart::SerialLink + Send>,
     pub uart1_link: Box<dyn uart::SerialLink + Send>,
     pub soft_reset: Arc<std::sync::atomic::AtomicBool>,
+    pub hard_reset: Arc<std::sync::atomic::AtomicBool>,
     pub emulator_shutdown: Arc<std::sync::atomic::AtomicBool>,
     pub exit_status: Arc<std::sync::atomic::AtomicI32>,
     pub paused: Arc<std::sync::atomic::AtomicBool>,
@@ -575,6 +577,7 @@ impl AgonMachine {
             enable_hostfs: true,
             mos_map: mos::MosMap::default(),
             soft_reset: config.soft_reset,
+            hard_reset: config.hard_reset,
             emulator_shutdown: config.emulator_shutdown,
             exit_status: config.exit_status,
             clockspeed_hz: config.clockspeed_hz,
@@ -1017,6 +1020,13 @@ impl AgonMachine {
                 cpu.state.reg.adl = true;
                 cpu.state.set_pc(0);
                 self.soft_reset
+                    .store(false, std::sync::atomic::Ordering::Relaxed);
+            }
+
+            // perform a hard reset if requested
+            if self.hard_reset.load(std::sync::atomic::Ordering::Relaxed) {
+                cpu = Cpu::new_ez80();
+                self.hard_reset
                     .store(false, std::sync::atomic::Ordering::Relaxed);
             }
 

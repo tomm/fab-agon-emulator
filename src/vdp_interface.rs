@@ -16,4 +16,5 @@ pub trait VdpInterface {
     fn send_mouse_event(&self, dx: i16, dy: i16, dz: i8, buttons: u8);
     fn get_dbg_serial_byte(&self) -> Option<u8>;
     fn get_audio_samples(&self, len: usize) -> Vec<u8>;
+    fn hard_reset(&self);
 }

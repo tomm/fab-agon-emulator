@@ -18,12 +18,6 @@
 # Once this is all done, running this script should build a Windows binary zip.
 
 make clean
-cd src/vdp
-CXX=x86_64-w64-mingw32-g++-posix make -j8
-cp *.so ../../firmware
-cp vdp_console8.so ../../firmware/vdp_platform.so
-cd ../..
-
 FORCE=1 cargo build -r --target=x86_64-pc-windows-gnu
 cargo build -r --target=x86_64-pc-windows-gnu --manifest-path=./agon-cli-emulator/Cargo.toml
 
@@ -42,6 +36,6 @@ cp libwinpthread-1.dll $DIST_DIR
 cp LICENSE README.md $DIST_DIR
 mkdir $DIST_DIR/sdcard
 cp -r sdcard/* $DIST_DIR/sdcard/
-x86_64-w64-mingw32-strip $DIST_DIR/firmware/*.so $DIST_DIR/*.exe $DIST_DIR/*.dll
+x86_64-w64-mingw32-strip $DIST_DIR/*.exe $DIST_DIR/*.dll
 zip -r ./artifacts/$DIST_DIR.zip $DIST_DIR
 

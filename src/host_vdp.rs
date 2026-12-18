@@ -1,14 +1,13 @@
 use crate::vdp_interface::{Frame, VdpInterface};
 use agon_ez80_emulator::SerialLink;
 use crossbeam_channel::{Receiver, Sender};
-use vdp::host_hal::{
-    Frame as HostHalFrame, HostAudio, HostHAL, HostHALConnector, KeyEvent, KeyboardState,
-    MouseCommand, MouseReport,
-};
+use vdp::host_hal::{Frame as HostHalFrame, HostHAL, HostHALConnector, KeyEvent, MouseReport};
 use vdp::rusty_vdp::RustyVdp;
 
 #[allow(non_snake_case)]
 pub struct HostVdp {
+    connector: HostHALConnector,
+    /*
     pub frame_rx: Receiver<HostHalFrame>,
     pub key_tx: Sender<KeyEvent>,
     pub keyboard_rx: Receiver<KeyboardState>,
@@ -17,16 +16,25 @@ pub struct HostVdp {
     pub audio: HostAudio,
     pub dbg_serial_tx: Sender<u8>,
     pub dbg_serial_rx: Receiver<u8>,
+               */
 }
 
 impl VdpInterface for HostVdp {
+    fn hard_reset(&self) {
+        if !self
+            .connector
+            .reset_vdp(std::time::Duration::from_millis(1000))
+        {
+            eprintln!("Error: Failed to reset the Rusty VDP (HostHAL)");
+        }
+    }
     fn get_video_frame(&self) -> Frame {
         let HostHalFrame {
             width,
             height,
             frame_period_us,
             rgb888,
-        } = self.frame_rx.recv().unwrap();
+        } = self.connector.frame_rx.recv().unwrap();
         Frame {
             width,
             height,
@@ -38,7 +46,8 @@ impl VdpInterface for HostVdp {
         // XXX todo
     }
     fn send_ps2_event(&self, ps2scancode: u16, is_down: bool) {
-        self.key_tx
+        self.connector
+            .key_tx
             .send(KeyEvent {
                 scancode: ps2scancode,
                 down: is_down,
@@ -46,7 +55,7 @@ impl VdpInterface for HostVdp {
             .unwrap();
     }
     fn send_mouse_event(&self, dx: i16, dy: i16, dz: i8, buttons: u8) {
-        let _ = self.mouse_tx.send(MouseReport {
+        let _ = self.connector.mouse_tx.send(MouseReport {
             dx,
             dy,
             dz,
@@ -54,33 +63,18 @@ impl VdpInterface for HostVdp {
         });
     }
     fn get_dbg_serial_byte(&self) -> Option<u8> {
-        self.dbg_serial_rx.try_recv().ok()
+        self.connector.dbg_serial_rx.try_recv().ok()
     }
     fn get_audio_samples(&self, len: usize) -> Vec<u8> {
-        self.audio.read(len)
+        self.connector.audio.read(len)
     }
 }
 
 impl HostVdp {
     pub fn start() -> (Box<dyn VdpInterface>, Box<dyn SerialLink + Send>) {
         let (hal, connector) = HostHAL::with_connector();
-        let HostHALConnector {
-            vdp_serial_tx,
-            vdp_serial_rx,
-            frame_rx,
-            key_tx,
-            keyboard_rx,
-            mouse_tx,
-            mouse_rx,
-            audio,
-            dbg_serial_tx,
-            dbg_serial_rx,
-            ..
-        } = connector;
-        let mut vdp = RustyVdp::with_hal(hal);
-        vdp.boot();
-        //let refresh_hz = self.vdp.mode().modeline.refresh_hz();
-        std::thread::spawn(move || vdp.serve());
+        let vdp = RustyVdp::with_hal(hal);
+        std::thread::spawn(move || vdp::host_hal::run(vdp));
 
         struct HostHALSerialLink {
             sender: Sender<u8>,
@@ -102,17 +96,11 @@ impl HostVdp {
             }
         }
 
+        let vdp_serial_tx = connector.vdp_serial_tx.clone();
+        let vdp_serial_rx = connector.vdp_serial_rx.clone();
+
         (
-            Box::new(HostVdp {
-                frame_rx,
-                key_tx,
-                keyboard_rx,
-                mouse_tx,
-                mouse_rx,
-                audio,
-                dbg_serial_tx,
-                dbg_serial_rx,
-            }),
+            Box::new(HostVdp { connector }),
             Box::new(HostHALSerialLink {
                 sender: vdp_serial_tx,
                 receiver: vdp_serial_rx,

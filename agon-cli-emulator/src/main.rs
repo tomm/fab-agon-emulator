@@ -242,6 +242,7 @@ fn main() {
     let (to_vdp, rx_ez80_to_vdp): (Sender<u8>, Receiver<u8>) = mpsc::channel();
     let (tx_gpio_vga_frame, rx_gpio_vga_frame) = mpsc::channel::<GpioVgaFrame>();
     let soft_reset = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hard_reset = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let emulator_shutdown = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let got_gpio_vga_sync = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let exit_status = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
@@ -307,6 +308,7 @@ fn main() {
                 }),
                 uart1_link: Box::new(DummySerialLink {}),
                 soft_reset,
+                hard_reset,
                 exit_status: _exit_status,
                 paused: _ez80_paused,
                 emulator_shutdown: _emulator_shutdown,

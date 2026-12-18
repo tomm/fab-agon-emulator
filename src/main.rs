@@ -82,17 +82,20 @@ pub fn main_loop() -> i32 {
         };
     vdp_interface.set_startup_screen_mode(args.scr_mode.unwrap_or(0));
 
-    let mut dbg_serial_file: Box<dyn std::io::Write> = if let Some(path) = &args.printer_file {
-        Box::new(
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .open(path)
-                .unwrap(),
-        )
-    } else {
-        Box::new(std::io::stdout())
-    };
+    let mut dbg_serial_file: Option<Box<dyn std::io::Write>> =
+        if let Some(path) = &args.printer_file {
+            Some(Box::new(
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create(true)
+                    .open(path)
+                    .unwrap(),
+            ))
+        } else if args.verbose {
+            Some(Box::new(std::io::stdout()))
+        } else {
+            None
+        };
 
     let (tx_cmd_debugger, rx_cmd_debugger): (Sender<DebugCmd>, Receiver<DebugCmd>) =
         mpsc::channel();
@@ -107,6 +110,7 @@ pub fn main_loop() -> i32 {
     let ez80_paused = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let emulator_shutdown = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let soft_reset = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hard_reset = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let got_gpio_vga_sync = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let exit_status = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
 
@@ -180,6 +184,7 @@ pub fn main_loop() -> i32 {
         let _got_gpio_vga_sync = got_gpio_vga_sync.clone();
         let _video_frame_duration_in_clockcycles = video_frame_duration_in_clockcycles.clone();
         let soft_reset_ez80 = soft_reset.clone();
+        let hard_reset_ez80 = hard_reset.clone();
         let gpios_ = gpios.clone();
 
         thread::Builder::new()
@@ -234,6 +239,7 @@ pub fn main_loop() -> i32 {
                     uart1_link: uart1_serial.unwrap_or(uart1_dummy),
                     gpios: gpios_,
                     soft_reset: soft_reset_ez80,
+                    hard_reset: hard_reset_ez80,
                     emulator_shutdown: _emulator_shutdown,
                     exit_status: _exit_status,
                     paused: _ez80_paused,
@@ -337,6 +343,7 @@ pub fn main_loop() -> i32 {
     let mut mode_w: u32 = 640;
     let mut mode_h: u32 = 480;
     let mut mouse_btn_state: u8 = 0;
+    let mut dbg_serial_linebuf: Vec<u8> = vec![];
 
     joypad::clear_state(&gpios);
 
@@ -389,17 +396,7 @@ pub fn main_loop() -> i32 {
         window.set_mouse_grab(is_fullscreen);
         sdl_context.mouse().show_cursor(!is_fullscreen);
 
-        let mut canvas = {
-            match args.renderer {
-                parse_args::Renderer::Software => sdl3::render::create_renderer(
-                    window,
-                    Some(core::ffi::CStr::from_bytes_with_nul(b"software\0").unwrap()),
-                )
-                .unwrap(),
-                parse_args::Renderer::Accelerated => window.into_canvas(),
-            }
-        };
-
+        let mut canvas = window.into_canvas();
         let output_size = canvas.output_size().unwrap();
         //println!("output_size: {:?}", output_size);
         let texture_creator = canvas.texture_creator();
@@ -417,8 +414,14 @@ pub fn main_loop() -> i32 {
 
             // drain VDP DBGSerial if there's any shit in there
             while let Some(byte) = vdp_interface.get_dbg_serial_byte() {
-                let buf = [byte];
-                let _ = dbg_serial_file.write(&buf);
+                dbg_serial_linebuf.push(byte);
+                if byte == b'\n' {
+                    if let Some(ref mut out) = &mut dbg_serial_file {
+                        let _ = out.write(b"DBGSerial: ");
+                        let _ = out.write(&dbg_serial_linebuf);
+                    }
+                    dbg_serial_linebuf.clear();
+                }
             }
 
             for event in event_pump.poll_iter() {
@@ -470,7 +473,8 @@ pub fn main_loop() -> i32 {
                                     break 'running;
                                 }
                                 Some(sdl3::keyboard::Keycode::R) => {
-                                    soft_reset.store(true, std::sync::atomic::Ordering::Relaxed);
+                                    vdp_interface.hard_reset();
+                                    hard_reset.store(true, std::sync::atomic::Ordering::Relaxed);
                                     true
                                 }
                                 Some(sdl3::keyboard::Keycode::S) => {
@@ -574,7 +578,7 @@ pub fn main_loop() -> i32 {
                 }
             }
 
-            let mut last_frame_timestamp = std::time::Instant::now();
+            //let mut last_frame_timestamp = std::time::Instant::now();
             {
                 let mut w: u32 = 0;
                 let mut h: u32 = 0;
@@ -627,14 +631,14 @@ pub fn main_loop() -> i32 {
                     }
                 }
 
-                if args.verbose {
+                /*if args.verbose {
                     let now = std::time::Instant::now();
                     println!(
                         "Frame rate {} Hz",
                         1.0 / (now - last_frame_timestamp).as_secs_f32()
                     );
                     last_frame_timestamp = now;
-                }
+                }*/
 
                 if w != mode_w || h != mode_h {
                     //println!("Mode change to {} x {}", w, h);
@@ -644,31 +648,7 @@ pub fn main_loop() -> i32 {
                         make_agon_screen_textures(&texture_creator, output_size, (mode_w, mode_h));
                 }
 
-                match args.renderer {
-                    parse_args::Renderer::Software => {
-                        agon_texture.update(None, &vgabuf, 3 * w as usize).unwrap();
-                    }
-                    parse_args::Renderer::Accelerated => {
-                        agon_texture.update(None, &vgabuf, 3 * w as usize).unwrap();
-                        /*
-                         * This is how it's supposed to be done for a streaming texture,
-                         * but it produces a black screen on some systems...
-                        agon_texture.with_lock(Some(sdl3::rect::Rect::new(0, 0, w, h)), |data, pitch| {
-                            let mut i = 0;
-                            for y in 0..h {
-                                let row = y as usize * pitch;
-                                for x in 0..w {
-                                    let col = 3 * x as usize;
-                                    data[row + col] = vgabuf[i];
-                                    data[row + col + 1] = vgabuf[i+1];
-                                    data[row + col + 2] = vgabuf[i+2];
-                                    i += 3;
-                                }
-                             }
-                        }).unwrap();
-                        */
-                    }
-                }
+                agon_texture.update(None, &vgabuf, 3 * w as usize).unwrap();
             }
 
             /* Push vdp audio data */
