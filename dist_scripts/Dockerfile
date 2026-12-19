@@ -1,4 +1,4 @@
-FROM rust:1.91.1-slim-trixie
+FROM rust:1.100-slim-trixie
 
 RUN apt update && apt install -y wget mingw-w64 zip bzip2 git gcc g++ libsdl3-dev make && rm -rf /var/lib/apt/lists/*
 
