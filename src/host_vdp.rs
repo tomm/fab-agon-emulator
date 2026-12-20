@@ -1,8 +1,8 @@
 use crate::vdp_interface::{Frame, VdpInterface};
 use agon_ez80_emulator::SerialLink;
 use crossbeam_channel::{Receiver, Sender};
-use vdp::host_hal::{Frame as HostHalFrame, HostHAL, HostHALConnector, KeyEvent, MouseReport};
-use vdp::rusty_vdp::RustyVdp;
+use rusty_vdp::host_hal::{Frame as HostHalFrame, HostHAL, HostHALConnector, KeyEvent, MouseReport};
+use rusty_vdp::vdp_core::RustyVdp;
 
 #[allow(non_snake_case)]
 pub struct HostVdp {
@@ -74,7 +74,7 @@ impl HostVdp {
     pub fn start() -> (Box<dyn VdpInterface>, Box<dyn SerialLink + Send>) {
         let (hal, connector) = HostHAL::with_connector();
         let vdp = RustyVdp::with_hal(hal);
-        std::thread::spawn(move || vdp::host_hal::run(vdp));
+        std::thread::spawn(move || rusty_vdp::host_hal::run(vdp));
 
         struct HostHALSerialLink {
             sender: Sender<u8>,
