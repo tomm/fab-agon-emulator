@@ -11,28 +11,30 @@ OPTIONS:
   -f, --fullscreen      Start in fullscreen mode
   --firmware console8   Use console8 (MOS 2.x) firmware (default is platform)
   --firmware electron   Use ElectronOS firmware (default is platform)
-  --firmware rainbow    Use Rainbow MOS firmware
   --firmware fb         Use eZ80 Framebuffer firmware (default is platform)
   --firmware quark      Use quark 1.04 firmware (default is platform)
+  --firmware rainbow    Use Rainbow MOS firmware
   -h, --help            Prints help information
   --mode <n>            Start in a specific screen mode
+  --mos PATH            Use a different MOS.bin firmware
   --mouse-accel <n>     Accelerate mouse by <n>x
+  --precise-interrupts  Process interrupts and EZ80 hardware every cycle
   --printer-file <path> Append VDU 2 \"printer\" output to this file
   --ralt-hostkey        Use right-alt (AltGr) as the emulator host key
+  --ram-size <KiB>      Set a non-standard RAM size (default is 512KiB)
   --scale 4:3           (default) Scale Agon screen to 4:3 aspect ratio
   --scale integer       Scale Agon screen to an integer multiple
   --scale stretch       Scale Agon screen to full window size
   --sdcard-img <file>   Use a raw SDCard image rather than the host filesystem
   --sdcard <path>       Sets the path of the emulated SDCard
   --swap-caps-and-ctrl  Swap the caps-lock and left-ctrl keys
-  -u, --unlimited-cpu   Don't limit eZ80 CPU frequency
-
-ADVANCED:
-  --ram-size <KiB>      Set a non-standard RAM size (default is 512KiB)
-  --mos PATH            Use a different MOS.bin firmware
-  --precise-interrupts  Process interrupts and EZ80 hardware every cycle
   --uart1-baud <rate>   Open --uart1-device with the given baud rate
   --uart1-device <dev>  Link ez80 uart1 to this host serial device
+  --uart1-esp8266       Emulate an ESP8266 Wi-Fi module (AT firmware) on uart1,
+                        with network access through the host
+                        With: --esp8266-trace
+                            Log the AT conversation with the emulated ESP8266
+  -u, --unlimited-cpu   Don't limit eZ80 CPU frequency
   --vdp <firmware.bin>  Run a real VDP firmware in full esp32 emulation 
   --verbose             Verbose mode (includes VDP DBGSerial messages)
   -z, --zero            Initialize ram with zeroes instead of random values
@@ -66,7 +68,7 @@ pub struct AppArgs {
     pub fullscreen: bool,
     pub verbose: bool,
     pub zero: bool,
-    pub scr_mode: Option<u32>,
+    pub scr_mode: Option<u8>,
     pub mouse_accel: f32,
     pub mos_bin: Option<std::path::PathBuf>,
     pub vdp_firmware_bin: Option<std::path::PathBuf>,
@@ -75,6 +77,8 @@ pub struct AppArgs {
     pub border: u32,
     pub uart1_device: Option<String>,
     pub uart1_baud: Option<u32>,
+    pub uart1_esp8266: bool,
+    pub esp8266_trace: bool,
     pub printer_file: Option<String>,
     pub alternative_hostkey: bool,
     pub swap_caps_and_ctrl: bool,
@@ -156,6 +160,8 @@ pub fn parse_args() -> Result<AppArgs, pico_args::Error> {
         vdp_firmware_bin: pargs.opt_value_from_str("--vdp")?,
         uart1_device: pargs.opt_value_from_str("--uart1-device")?,
         uart1_baud: pargs.opt_value_from_str("--uart1-baud")?,
+        uart1_esp8266: pargs.contains("--uart1-esp8266"),
+        esp8266_trace: pargs.contains("--esp8266-trace"),
         printer_file: pargs.opt_value_from_str("--printer-file")?,
         firmware: if let Some(ver) = firmware_ver {
             match ver.as_str() {
@@ -179,6 +185,11 @@ pub fn parse_args() -> Result<AppArgs, pico_args::Error> {
             .next_power_of_two()
             .min(16384),
     };
+
+    if args.uart1_esp8266 && args.uart1_device.is_some() {
+        eprintln!("Error: --uart1-esp8266 and --uart1-device can't be used together");
+        std::process::exit(-1);
+    }
 
     let remaining = pargs.finish();
     if !remaining.is_empty() {

@@ -5,11 +5,14 @@ USAGE:
   agon-cli-emulator [OPTIONS]
 
 OPTIONS:
+  --esp8266-trace       Log the AT conversation with the emulated ESP8266
   -h, --help            Prints help information
   --mos PATH            Use a different MOS.bin firmware
   --ram-size <KiB>      Set a non-standard RAM size (default is 512KiB)
   --sdcard-img <file>   Use a raw SDCard image rather than the host filesystem
   --sdcard <path>       Sets the path of the emulated SDCard
+  --uart1-esp8266       Emulate an ESP8266 Wi-Fi module (AT firmware) on uart1,
+                        with network access through the host
   -u, --unlimited-cpu   Don't limit eZ80 CPU frequency
   -z, --zero            Initialize ram with zeroes instead of random values
 ";
@@ -23,6 +26,8 @@ pub struct AppArgs {
     pub zero: bool,
     pub mos_bin: Option<std::path::PathBuf>,
     pub ram_size: u32,
+    pub uart1_esp8266: bool,
+    pub esp8266_trace: bool,
 }
 
 pub fn parse_args() -> Result<AppArgs, pico_args::Error> {
@@ -51,6 +56,8 @@ pub fn parse_args() -> Result<AppArgs, pico_args::Error> {
             .unwrap_or(512u32)
             .next_power_of_two()
             .min(16384),
+        uart1_esp8266: pargs.contains("--uart1-esp8266"),
+        esp8266_trace: pargs.contains("--esp8266-trace"),
     };
 
     let remaining = pargs.finish();

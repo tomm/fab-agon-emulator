@@ -10,7 +10,9 @@ mod vdp_interface;
 use crate::parse_args::parse_args;
 use crate::vdp_interface::VdpInterface;
 use agon_ez80_emulator::debugger::{DebugCmd, DebugResp, DebuggerConnection, PauseReason, Trigger};
-use agon_ez80_emulator::{gpio, AgonMachine, AgonMachineConfig, GpioVgaFrame, RamInit, SerialLink};
+use agon_ez80_emulator::{
+    gpio, AgonMachine, AgonMachineConfig, Esp8266Link, GpioVgaFrame, RamInit, SerialLink,
+};
 use sdl3;
 use sdl3::event::Event;
 use sdl3_sys::everything::{SDL_ScaleMode, SDL_SetTextureScaleMode};
@@ -78,9 +80,8 @@ pub fn main_loop() -> i32 {
         if let Some(vdp_path) = args.vdp_firmware_bin {
             reflexe_vdp::ReflexeVdp::start(&vdp_path)
         } else {
-            host_vdp::HostVdp::start()
+            host_vdp::HostVdp::start(args.scr_mode)
         };
-    vdp_interface.set_startup_screen_mode(args.scr_mode.unwrap_or(0));
 
     let mut dbg_serial_file: Option<Box<dyn std::io::Write>> =
         if let Some(path) = &args.printer_file {
@@ -223,10 +224,13 @@ pub fn main_loop() -> i32 {
                             None => None,
                         }
                     });
-                let uart1_dummy: Box<dyn SerialLink + Send> =
+                let uart1_default: Box<dyn SerialLink + Send> = if args.uart1_esp8266 {
+                    Box::new(Esp8266Link::new(args.esp8266_trace))
+                } else {
                     Box::new(ez80_serial_links::DummySerialLink {
                         name: "uart1".to_string(),
-                    });
+                    })
+                };
 
                 // Prepare the device
                 let mut machine = AgonMachine::new(AgonMachineConfig {
@@ -236,7 +240,7 @@ pub fn main_loop() -> i32 {
                         RamInit::Random
                     },
                     uart0_link: ez80_uart0,
-                    uart1_link: uart1_serial.unwrap_or(uart1_dummy),
+                    uart1_link: uart1_serial.unwrap_or(uart1_default),
                     gpios: gpios_,
                     soft_reset: soft_reset_ez80,
                     hard_reset: hard_reset_ez80,

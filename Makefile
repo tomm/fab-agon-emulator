@@ -1,18 +1,20 @@
 COMPILER := $(filter g++ clang,$(shell $(CXX) --version))
 UNAME_S := $(shell uname)
+# Optional cargo features, eg: make FEATURES=esp8266-tls
+CARGO_FEATURES := $(if $(FEATURES),--features $(FEATURES))
 
 all:
 	# First build agon-cli emulator
-	cargo build -r --manifest-path=./agon-cli-emulator/Cargo.toml
+	cargo build -r --manifest-path=./agon-cli-emulator/Cargo.toml $(CARGO_FEATURES)
 ifeq ($(OS),Windows_NT)
-	set FORCE=1 && cargo build -r
+	set FORCE=1 && cargo build -r $(CARGO_FEATURES)
 	cp ./target/release/fab-agon-emulator.exe .
 else ifeq ($(UNAME_S),Darwin)
-	FORCE=1 cargo build -r --target=x86_64-apple-darwin
-	FORCE=1 cargo build -r --target=aarch64-apple-darwin
+	FORCE=1 cargo build -r --target=x86_64-apple-darwin $(CARGO_FEATURES)
+	FORCE=1 cargo build -r --target=aarch64-apple-darwin $(CARGO_FEATURES)
 	lipo -create -output ./fab-agon-emulator ./target/x86_64-apple-darwin/release/fab-agon-emulator ./target/aarch64-apple-darwin/release/fab-agon-emulator
 else
-	FORCE=1 cargo build -r
+	FORCE=1 cargo build -r $(CARGO_FEATURES)
 	cp ./target/release/fab-agon-emulator .
 endif
 

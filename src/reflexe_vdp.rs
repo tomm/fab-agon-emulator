@@ -32,7 +32,6 @@ impl VdpInterface for ReflexeVdp {
             },
         }
     }
-    fn set_startup_screen_mode(&self, _mode: u32) {}
     fn send_ps2_event(&self, ps2scancode: u16, is_down: bool) {
         let _ = self.connector.key_tx.send(KeyEvent {
             scancode: ps2scancode,

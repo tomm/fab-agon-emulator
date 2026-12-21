@@ -11,6 +11,8 @@ finish-args:
   - --share=ipc
   - --socket=wayland
   - --socket=fallback-x11
+  # for the emulated ESP8266 Wi-Fi module (--uart1-esp8266)
+  - --share=network
   - --filesystem=~/.agon-sdcard
 modules:
   - name: fab-agon-emulator

@@ -565,8 +565,13 @@ impl AgonMachine {
             mem_rom: [0; ROM_SIZE],
             mem_external: vec![0u8; config.external_ram_size as usize],
             mem_internal: [0; ONCHIP_RAM_SIZE as usize],
-            uart0: uart::Uart::new(config.uart0_link),
-            uart1: uart::Uart::new(config.uart1_link),
+            // uart0 RX is arbitrarily made 4x slower than tx rate, to keep
+            // bad MOS keyboard routines (mos_getkey) happy with keyboard packets
+            // queued up with no wait between them. Perhaps this difference is due
+            // to emulator frontend only periodically checking for keyboard events,
+            // while the real agon is watching for PS/2 data constantly
+            uart0: uart::Uart::new(config.uart0_link, uart::RxMode::Lossless { slowdown: 4 }),
+            uart1: uart::Uart::new(config.uart1_link, uart::RxMode::LineRate),
             i2c: i2c::I2c::new(),
             spi_sdcard: spi_sdcard::SpiSdcard::new(),
             hostfs: {

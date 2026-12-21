@@ -20,6 +20,10 @@ license.workspace = true
 #[package.metadata.system-deps.'cfg(not(target_os = "windows"))']
 #sdl3 = "0.14.36"
 
+[features]
+# AT+CIPSTART="SSL" connections for the emulated ESP8266 (--uart1-esp8266)
+esp8266-tls = ["agon-ez80-emulator/esp8266-tls"]
+
 [dependencies]
 sdl3 = { version = "0.14.36", features = ["use-pkg-config"] }
 sdl3-sys = "*"
@@ -29,8 +33,8 @@ agon-light-emulator-debugger = { workspace = true }
 home = "0.5.9"
 serialport = "4.3.0"
 crossbeam-channel = "0.5.17"
-#rusty-vdp = { git = "https://github.com/tomm/rusty-vdp.git", tag="v2.16.0-rev3" }
-rusty-vdp = { path = "../rusty-vdp" }
+rusty-vdp = { git = "https://github.com/tomm/rusty-vdp.git", tag="v2.16.0-rev4" }
+#rusty-vdp = { path = "../rusty-vdp" }
 reflexe = { git = "https://github.com/tomm/reflexe.git", tag="v0.1.0" }
 #reflexe = { path = "/home/tom/mycode/agon/reflexe" }
 

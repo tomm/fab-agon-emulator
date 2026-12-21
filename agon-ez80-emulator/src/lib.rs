@@ -1,5 +1,6 @@
 mod agon_machine;
 pub mod debugger;
+pub mod esp8266;
 mod f92_watchdog;
 pub mod gpio;
 mod gpio_video;
@@ -13,5 +14,6 @@ mod uart;
 pub use agon_machine::AgonMachine;
 pub use agon_machine::AgonMachineConfig;
 pub use agon_machine::RamInit;
+pub use esp8266::Esp8266Link;
 pub use gpio_video::GpioVgaFrame;
 pub use uart::SerialLink;

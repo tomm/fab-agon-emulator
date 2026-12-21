@@ -2,7 +2,9 @@ mod parse_args;
 //use agon_ez80_emulator::debugger;
 //use agon_ez80_emulator::debugger::{DebugCmd, DebugResp, DebuggerConnection, Trigger};
 use crate::parse_args::parse_args;
-use agon_ez80_emulator::{gpio, AgonMachine, AgonMachineConfig, GpioVgaFrame, RamInit, SerialLink};
+use agon_ez80_emulator::{
+    gpio, AgonMachine, AgonMachineConfig, Esp8266Link, GpioVgaFrame, RamInit, SerialLink,
+};
 use std::io::{self, BufRead, Write};
 use std::sync::mpsc;
 use std::sync::mpsc::{Receiver, Sender};
@@ -306,7 +308,11 @@ fn main() {
                     sender: to_vdp,
                     receiver: from_vdp,
                 }),
-                uart1_link: Box::new(DummySerialLink {}),
+                uart1_link: if args.uart1_esp8266 {
+                    Box::new(Esp8266Link::new(args.esp8266_trace))
+                } else {
+                    Box::new(DummySerialLink {})
+                },
                 soft_reset,
                 hard_reset,
                 exit_status: _exit_status,

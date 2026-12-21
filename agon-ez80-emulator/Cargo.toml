@@ -14,6 +14,12 @@ rand = "*"
 filetime = "0.2"
 chrono = "0.4.38"
 pico-args = "0.5.0"
+# TLS for the emulated ESP8266's "SSL" connections (feature esp8266-tls)
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+
+[features]
+# AT+CIPSTART="SSL" connections for the emulated ESP8266 (adds rustls and ring)
+esp8266-tls = ["dep:rustls"]
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

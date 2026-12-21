@@ -5,6 +5,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+# AT+CIPSTART="SSL" connections for the emulated ESP8266 (--uart1-esp8266)
+esp8266-tls = ["agon-ez80-emulator/esp8266-tls"]
+
 [dependencies]
 agon-ez80-emulator = { workspace = true }
 pico-args = "0.5.0"

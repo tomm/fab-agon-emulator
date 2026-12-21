@@ -32,6 +32,16 @@ PREFIX=/usr/local make
 sudo make install
 ```
 
+### Optional features
+
+The emulated ESP8266 Wi-Fi module (`--uart1-esp8266`) supports TCP and UDP
+connections. To also support its SSL (TLS) connections, which adds the
+`rustls` and `ring` crates to the build, enable the `esp8266-tls` feature:
+
+```
+make FEATURES=esp8266-tls
+```
+
 ## Compiling for Linux (flatpak)
 
 ```
