@@ -33,17 +33,7 @@ enum VideoSource {
 /**
  * Return firmware paths in priority order.
  */
-pub fn firmware_paths(
-    ver: parse_args::FirmwareVer,
-    explicit_path: Option<std::path::PathBuf>,
-    is_mos: bool,
-) -> Vec<std::path::PathBuf> {
-    let mut paths: Vec<std::path::PathBuf> = vec![];
-
-    if let Some(ref p) = explicit_path {
-        paths.push(p.clone());
-    }
-
+pub fn resolve_firmware_path(bin: &str) -> std::path::PathBuf {
     let base_path = match PREFIX {
         None => std::path::Path::new(".").join("firmware"),
         Some(prefix) => std::path::Path::new(prefix)
@@ -51,16 +41,7 @@ pub fn firmware_paths(
             .join("fab-agon-emulator"),
     };
 
-    for v in [ver, parse_args::FirmwareVer::console8] {
-        paths.push(base_path.join(format!(
-            "{}_{:?}.{}",
-            if is_mos { "mos" } else { "vdp" },
-            v,
-            if is_mos { "bin" } else { "so" }
-        )));
-    }
-
-    paths
+    base_path.join(bin)
 }
 
 pub fn main() -> () {
@@ -77,7 +58,10 @@ pub fn main_loop() -> i32 {
     };
     //let (vdp_interface, ez80_uart0) = host_vdp::HostVdp::start();
     let (vdp_interface, ez80_uart0): (Box<dyn VdpInterface>, Box<dyn SerialLink + Send>) =
-        if let Some(vdp_path) = args.vdp_firmware_bin {
+        if let Some(vdp_path) = args
+            .vdp_firmware_bin
+            .or_else(|| args.firmware.vdp_bin.map(resolve_firmware_path))
+        {
             reflexe_vdp::ReflexeVdp::start(&vdp_path)
         } else {
             host_vdp::HostVdp::start(args.scr_mode)
@@ -191,7 +175,11 @@ pub fn main_loop() -> i32 {
         thread::Builder::new()
             .name("ez80".to_string())
             .spawn(move || {
-                let ez80_firmware = firmware_paths(args.firmware, args.mos_bin, true).remove(0);
+                let ez80_firmware = if let Some(mos_bin) = args.mos_bin {
+                    mos_bin.into()
+                } else {
+                    resolve_firmware_path(args.firmware.mos_bin)
+                };
 
                 let sdcard_dir = if let Some(p) = args.sdcard {
                     std::path::PathBuf::from(p)

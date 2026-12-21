@@ -42,13 +42,9 @@ OPTIONS:
 
 #[derive(Debug, Copy, Clone)]
 #[allow(non_camel_case_types)]
-pub enum FirmwareVer {
-    platform,
-    quark,
-    console8,
-    rainbow,
-    electron,
-    fb,
+pub struct FirmwareCombo {
+    pub mos_bin: &'static str,
+    pub vdp_bin: Option<&'static str>,
 }
 
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -72,7 +68,7 @@ pub struct AppArgs {
     pub mouse_accel: f32,
     pub mos_bin: Option<std::path::PathBuf>,
     pub vdp_firmware_bin: Option<std::path::PathBuf>,
-    pub firmware: FirmwareVer,
+    pub firmware: FirmwareCombo,
     pub screen_scale: ScreenScale,
     pub border: u32,
     pub uart1_device: Option<String>,
@@ -165,19 +161,45 @@ pub fn parse_args() -> Result<AppArgs, pico_args::Error> {
         printer_file: pargs.opt_value_from_str("--printer-file")?,
         firmware: if let Some(ver) = firmware_ver {
             match ver.as_str() {
-                "quark" => FirmwareVer::quark,
-                "platform" => FirmwareVer::platform,
-                "console8" => FirmwareVer::console8,
-                "rainbow" => FirmwareVer::rainbow,
-                "electron" => FirmwareVer::electron,
-                "fb" => FirmwareVer::fb,
+                "quark" => FirmwareCombo {
+                    mos_bin: "mos_quark.bin",
+                    vdp_bin: Some("vdp_quark_firmware.bin"),
+                },
+                "platform" => FirmwareCombo {
+                    mos_bin: "mos_platform.bin",
+                    vdp_bin: Some("vdp_platform_firmware.bin"),
+                },
+                "console8" => FirmwareCombo {
+                    mos_bin: "mos_console8.bin",
+                    vdp_bin: Some("vdp_console8_firmware.bin"),
+                },
+                "rainbow" => FirmwareCombo {
+                    mos_bin: "mos_rainbow.bin",
+                    vdp_bin: None,
+                },
+                "rusty" => FirmwareCombo {
+                    mos_bin: "mos_platform.bin",
+                    vdp_bin: Some("vdp_rusty_firmware.bin"),
+                },
+                "electron" => FirmwareCombo {
+                    mos_bin: "mos_electron.bin",
+                    vdp_bin: Some("vdp_electron_firmware.bin"),
+                },
+                "fb" => FirmwareCombo {
+                    mos_bin: "mos_fb.bin",
+                    vdp_bin: None,
+                },
+
                 _ => {
                     println!("Unknown --firmware value: {}. Valid values are: platform, quark, console8, electron, fb", ver);
                     std::process::exit(0);
                 }
             }
         } else {
-            FirmwareVer::platform
+            FirmwareCombo {
+                mos_bin: "mos_platform.bin",
+                vdp_bin: None,
+            }
         },
         ram_size: pargs
             .value_from_str("--ram-size")

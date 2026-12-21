@@ -8,3 +8,6 @@ fab-agon-emulator
 fab-agon-emulator-v*
 .vscode
 *.dll
+.flatpak-builder
+SDL2
+SDL3
