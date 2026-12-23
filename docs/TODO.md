@@ -1,8 +1,6 @@
 # TODO
 
 ## v2.0
-- [ ] --renderer does nothing...
-- [ ] startup screen mode (host-vdp could support)
 - [ ] host-vdp: mouse seems too fast
 
 ## EZ80 flaws and omissions

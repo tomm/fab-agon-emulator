@@ -489,16 +489,22 @@ pub fn main_loop() -> i32 {
                             false
                         };
                         if !consumed {
-                            let ps2scancode =
-                                sdl2ps2::sdl2ps2(scancode.unwrap(), args.swap_caps_and_ctrl);
+                            let ps2scancode = sdl2ps2::sdl2ps2(
+                                scancode.unwrap(),
+                                args.caps_as_lctrl,
+                                args.scrlock_as_caps,
+                            );
                             if ps2scancode > 0 {
                                 vdp_interface.send_ps2_event(ps2scancode, true);
                             }
                         }
                     }
                     Event::KeyUp { scancode, .. } => {
-                        let ps2scancode =
-                            sdl2ps2::sdl2ps2(scancode.unwrap(), args.swap_caps_and_ctrl);
+                        let ps2scancode = sdl2ps2::sdl2ps2(
+                            scancode.unwrap(),
+                            args.caps_as_lctrl,
+                            args.scrlock_as_caps,
+                        );
                         if ps2scancode > 0 {
                             vdp_interface.send_ps2_event(ps2scancode, false);
                         }

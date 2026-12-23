@@ -7,6 +7,7 @@ USAGE:
 OPTIONS:
   -b, --breakpoint      Set a breakpoint. --breakpoint can be used repeatedly
   --border rrggbb       Colour of border around Agon screen (default 000000)
+  --caps-as-lctrl       Make the caps-lock key act as left-ctrl
   -d, --debugger        Enable the eZ80 debugger
   -f, --fullscreen      Start in fullscreen mode
   --firmware console8   Use console8 (MOS 2.x) firmware (default is platform)
@@ -26,8 +27,8 @@ OPTIONS:
   --scale integer       Scale Agon screen to an integer multiple
   --scale stretch       Scale Agon screen to full window size
   --sdcard-img <file>   Use a raw SDCard image rather than the host filesystem
+  --scrlock-as-caps     Make the scroll-lock key act as caps-lock
   --sdcard <path>       Sets the path of the emulated SDCard
-  --swap-caps-and-ctrl  Swap the caps-lock and left-ctrl keys
   --uart1-baud <rate>   Open --uart1-device with the given baud rate
   --uart1-device <dev>  Link ez80 uart1 to this host serial device
   --uart1-esp8266       Emulate an ESP8266 Wi-Fi module (AT firmware) on uart1,
@@ -77,7 +78,8 @@ pub struct AppArgs {
     pub esp8266_trace: bool,
     pub printer_file: Option<String>,
     pub alternative_hostkey: bool,
-    pub swap_caps_and_ctrl: bool,
+    pub caps_as_lctrl: bool,
+    pub scrlock_as_caps: bool,
     pub precise_interrupts: bool,
     pub ram_size: u32,
 }
@@ -127,7 +129,8 @@ pub fn parse_args() -> Result<AppArgs, pico_args::Error> {
         verbose: pargs.contains("--verbose"),
         zero: pargs.contains(["-z", "--zero"]),
         precise_interrupts: pargs.contains("--precise-interrupts"),
-        swap_caps_and_ctrl: pargs.contains("--swap-caps-and-ctrl"),
+        caps_as_lctrl: pargs.contains("--caps-as-lctrl"),
+        scrlock_as_caps: pargs.contains("--scrlock-as-caps"),
         scr_mode: pargs.opt_value_from_str("--mode")?,
         mouse_accel: pargs
             .opt_value_from_str("--mouse-accel")

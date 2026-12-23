@@ -46,7 +46,11 @@ pub fn is_not_ascii(scancode: sdl3::keyboard::Scancode) -> bool {
 /**
  * Convert SDL scancodes to PS/2 set 2 scancodes.
  */
-pub fn sdl2ps2(scancode: sdl3::keyboard::Scancode, opt_swap_caps_and_ctrl: bool) -> u16 {
+pub fn sdl2ps2(
+    scancode: sdl3::keyboard::Scancode,
+    opt_caps_as_lctrl: bool,
+    opt_scrlock_as_caps: bool,
+) -> u16 {
     match scancode {
         sdl3::keyboard::Scancode::Grave => 0x0e,
         sdl3::keyboard::Scancode::_1 => 0x16,
@@ -76,7 +80,7 @@ pub fn sdl2ps2(scancode: sdl3::keyboard::Scancode, opt_swap_caps_and_ctrl: bool)
         sdl3::keyboard::Scancode::LeftBracket => 0x54,
         sdl3::keyboard::Scancode::RightBracket => 0x5b,
         sdl3::keyboard::Scancode::CapsLock => {
-            if opt_swap_caps_and_ctrl {
+            if opt_caps_as_lctrl {
                 0x14
             } else {
                 0x58
@@ -106,13 +110,7 @@ pub fn sdl2ps2(scancode: sdl3::keyboard::Scancode, opt_swap_caps_and_ctrl: bool)
         sdl3::keyboard::Scancode::Period => 0x49,
         sdl3::keyboard::Scancode::Slash => 0x4a,
         sdl3::keyboard::Scancode::RShift => 0x59,
-        sdl3::keyboard::Scancode::LCtrl => {
-            if opt_swap_caps_and_ctrl {
-                0x58
-            } else {
-                0x14
-            }
-        }
+        sdl3::keyboard::Scancode::LCtrl => 0x14,
         sdl3::keyboard::Scancode::LAlt => 0x11,
         sdl3::keyboard::Scancode::Space => 0x29,
         sdl3::keyboard::Scancode::RAlt => 0xe011,
@@ -158,7 +156,13 @@ pub fn sdl2ps2(scancode: sdl3::keyboard::Scancode, opt_swap_caps_and_ctrl: bool)
         sdl3::keyboard::Scancode::F11 => 0x78,
         sdl3::keyboard::Scancode::F12 => 0x07,
         sdl3::keyboard::Scancode::PrintScreen => 0xe07c, // kinda. good enough for fabgl
-        sdl3::keyboard::Scancode::ScrollLock => 0x7e,
+        sdl3::keyboard::Scancode::ScrollLock => {
+            if opt_scrlock_as_caps {
+                0x58
+            } else {
+                0x7e
+            }
+        }
         sdl3::keyboard::Scancode::Pause => 0x62,
         // wrong. pause=0x62 is set3, not set2. I use this as pause in set2 is a pain in the arse 8 byte sequence
         sdl3::keyboard::Scancode::Backslash => 0x5d,

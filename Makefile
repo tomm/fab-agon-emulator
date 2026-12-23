@@ -1,4 +1,3 @@
-COMPILER := $(filter g++ clang,$(shell $(CXX) --version))
 UNAME_S := $(shell uname)
 # Optional cargo features, eg: make FEATURES=esp8266-tls
 CARGO_FEATURES := $(if $(FEATURES),--features $(FEATURES))
@@ -24,6 +23,7 @@ clean:
 
 install:
 ifneq ($(shell ./fab-agon-emulator --prefix),)
+	install -D -t $(shell ./fab-agon-emulator --prefix)/share/fab-agon-emulator/ firmware/vdp_*.bin
 	install -D -t $(shell ./fab-agon-emulator --prefix)/share/fab-agon-emulator/ firmware/mos_*.bin
 	install -D -t $(shell ./fab-agon-emulator --prefix)/share/fab-agon-emulator/ firmware/mos_*.map
 	install -Dm755 -t $(shell ./fab-agon-emulator --prefix)/bin/ target/release/fab-agon-emulator
