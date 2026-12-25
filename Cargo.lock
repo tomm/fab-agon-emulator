@@ -862,8 +862,8 @@ dependencies = [
 
 [[package]]
 name = "reflexe"
-version = "0.3.0"
-source = "git+https://github.com/tomm/reflexe.git?tag=v0.3.0#feee87249f3efd93c570ed2466b2f34254f53519"
+version = "0.4.0"
+source = "git+https://github.com/tomm/reflexe.git?tag=v0.4.0#65a8ac681c93c360b57c8b670d0f412d89334a28"
 dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",

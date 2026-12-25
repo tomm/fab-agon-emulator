@@ -35,7 +35,7 @@ serialport = "4.3.0"
 crossbeam-channel = "0.5.17"
 rusty-vdp = { git = "https://github.com/tomm/rusty-vdp.git", tag="v2.16.0-rev11" }
 #rusty-vdp = { path = "../rusty-vdp" }
-reflexe = { git = "https://github.com/tomm/reflexe.git", tag="v0.3.0" }
+reflexe = { git = "https://github.com/tomm/reflexe.git", tag="v0.4.0" }
 #reflexe = { path = "../reflexe" }
 
 #[target.'cfg(target_os = "macos")'.dependencies]
